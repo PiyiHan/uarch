@@ -1,0 +1,41 @@
+{
+  "design": "rr_arbiter",
+  "revision": 2,
+  "parent_revision": 1,
+  "status": "draft",
+  "spec_ref": "specs/rr_arbiter.md",
+  "constraints": [
+    {"id": "functional_behavior", "spec_section": "行为"}
+  ],
+  "objectives": [
+    {"id": "fairness", "intent": "降低间歇请求撞上持续竞争时的最坏等待", "metric_id": "max_probe_wait"}
+  ],
+  "scenarios": [
+    {
+      "id": "sporadic_request_under_contention",
+      "version": 1,
+      "kind": "sporadic_probe_always_ready",
+      "ports": 8,
+      "data_width": 32,
+      "probe_port": 0,
+      "injection_cycles": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15],
+      "timeout_cycles": 64,
+      "background": "其余端口持续有效，已握手的端口在下一拍提供新事务",
+      "sink": "始终 ready",
+      "schedule": "分别复位运行 16 次。在第 0 到 15 个非复位周期分别注入一个探测请求，各自保持到握手。每次在注入后等待至多 64 拍，含注入拍。"
+    }
+  ],
+  "metrics": [
+    {
+      "id": "max_probe_wait",
+      "scenario_id": "sporadic_request_under_contention",
+      "unit": "cycles",
+      "direction": "minimize",
+      "definition": "各次探测的完成握手周期减去首次有效周期，取最大值。同拍握手记为 0。有任意探测超时则报告超时，不给出可排名数值。"
+    }
+  ],
+  "open_questions": [
+    {"id": "fairness_scope", "question": "间歇请求加持续竞争、下游始终 ready，是否符合优先关注的场景？"},
+    {"id": "fairness_threshold", "question": "最坏等待是否需要硬门槛？如果需要，门槛是多少拍？"}
+  ]
+}

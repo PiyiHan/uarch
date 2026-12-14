@@ -1,0 +1,17 @@
+{
+  "design": "rr_arbiter",
+  "revision": 1,
+  "status": "draft",
+  "spec_ref": "specs/rr_arbiter.md",
+  "constraints": [
+    {"id": "functional_behavior", "spec_section": "行为"}
+  ],
+  "objectives": [
+    {"id": "fairness", "intent": "公平性要好"}
+  ],
+  "scenarios": [],
+  "metrics": [],
+  "open_questions": [
+    {"id": "fairness_scope", "question": "优先评估哪类竞争流量，等待用周期还是成功握手计量，公平性是门槛还是排序项？"}
+  ]
+}

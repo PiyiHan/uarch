@@ -1,0 +1,1 @@
+{"clock":"clk","inputs":{"rst":"rst","in_valid":"input_valid","in_data":"input_data","out_ready":"ready"},"observed":{"in_ready":"input_ready[0]","out_valid":"output_valid[0]","out_idx":"output_idx[0]","out_data":"output_data[0]"}}

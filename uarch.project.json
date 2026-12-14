@@ -1,0 +1,45 @@
+{
+  "contract": "contracts/rr_arbiter.tests.json",
+  "source": "benchmarks/rr_arbiter/rtl",
+  "level": "L2",
+  "editable": [
+    "rr_arbiter.sv"
+  ],
+  "check": [
+    "python3",
+    "-m",
+    "benchmarks.rr_arbiter.run",
+    "--rtl-dir",
+    "{work}",
+    "--output",
+    "{out}",
+    "--seed",
+    "42"
+  ],
+  "worker_checks": {
+    "L2": [
+      "python3",
+      "-m",
+      "benchmarks.rr_arbiter.run",
+      "--rtl-dir",
+      "{work}",
+      "--output",
+      "{out}",
+      "--seed",
+      "42",
+      "--simulation-only"
+    ],
+    "L3": [
+      "python3",
+      "-m",
+      "benchmarks.rr_arbiter.run",
+      "--rtl-dir",
+      "{work}",
+      "--output",
+      "{out}",
+      "--seed",
+      "42",
+      "--simulation-only"
+    ]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "simulation": "verilator",
+  "interactive": "iverilog",
+  "synthesis": "yosys",
+  "tools": {"vcs": "vcs", "uvs": "/opt/site/bin/uarch-uvs-build", "dc": "dc_shell"},
+  "flags": {"vcs": []},
+  "flows": {
+    "uvs": ["/opt/site/scripts/run-uvs", "{work}", "{out}"],
+    "vcs": ["/opt/site/scripts/run-vcs", "{work}", "{out}"]
+  },
+  "dc_script": "/opt/site/scripts/uarch-dc.tcl"
+}

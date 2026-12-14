@@ -1,0 +1,7 @@
+{
+  "sources": 4, "destinations": 4, "fifo_depth": 4,
+  "write_pattern": [0,1,2,3,0,1,2,3,0,1,2,3,0,1,2,3],
+  "read_arrival_masks": [15,15,7,3,1,1,1,1,0,0,0,0,0,0,0,0],
+  "ready_pattern": [1,1,0,0,1,1,1,1],
+  "repeats": 8
+}

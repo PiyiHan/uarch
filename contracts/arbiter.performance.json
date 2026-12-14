@@ -1,0 +1,186 @@
+{
+  "design": "arbiter_performance",
+  "revision": 2,
+  "status": "draft",
+  "spec_ref": "specs/arbiter_performance.md",
+  "constraints": [
+    {
+      "id": "lossless_drain"
+    }
+  ],
+  "objectives": [
+    {
+      "id": "worst_source_gap",
+      "intent": "所有源中，单源分配到各目的端的最大极差",
+      "metric_id": "worst_source_gap"
+    },
+    {
+      "id": "max_latency",
+      "intent": "原始到达至握手的最大拍数",
+      "metric_id": "max_latency"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "write",
+      "version": 1
+    },
+    {
+      "id": "read",
+      "version": 1
+    }
+  ],
+  "metrics": [
+    {
+      "id": "destination_gap",
+      "scenario_id": "write",
+      "unit": "requests",
+      "direction": "minimize",
+      "definition": "各目的端总分配数极差"
+    },
+    {
+      "id": "worst_source_gap",
+      "scenario_id": "write",
+      "unit": "requests",
+      "direction": "minimize",
+      "definition": "所有源中，单源分配到各目的端的最大极差"
+    },
+    {
+      "id": "max_depth",
+      "scenario_id": "read",
+      "unit": "requests",
+      "direction": "minimize",
+      "definition": "采样于入队后出队前的最大单源 FIFO 占用"
+    },
+    {
+      "id": "max_fifo_wait",
+      "scenario_id": "read",
+      "unit": "cycles",
+      "direction": "minimize",
+      "definition": "入队至握手的最大拍数"
+    },
+    {
+      "id": "total_fifo_wait",
+      "scenario_id": "read",
+      "unit": "cycles",
+      "direction": "minimize",
+      "definition": "入队至握手的累计拍数"
+    },
+    {
+      "id": "max_latency",
+      "scenario_id": "read",
+      "unit": "cycles",
+      "direction": "minimize",
+      "definition": "原始到达至握手的最大拍数"
+    },
+    {
+      "id": "total_latency",
+      "scenario_id": "read",
+      "unit": "cycles",
+      "direction": "minimize",
+      "definition": "原始到达至握手的累计拍数"
+    }
+  ],
+  "open_questions": [
+    {
+      "id": "weight",
+      "question": "目的端是否等权且均可写？是否要将源内公平设为硬门槛？"
+    },
+    {
+      "id": "shared_dut",
+      "question": "暂按每次选中一个 Source 并给它分配一个 Destination 建模。是否应改为每个 Destination 同时选一个 Source？"
+    }
+  ],
+  "environments": [
+    {
+      "id": "write_L1",
+      "version": 1,
+      "scenario_id": "write",
+      "kind": "transaction",
+      "level": "L1",
+      "path": "benchmarks/rr_arbiter/cases/performance.json"
+    },
+    {
+      "id": "read_L1",
+      "version": 1,
+      "scenario_id": "read",
+      "kind": "transaction",
+      "level": "L1",
+      "path": "benchmarks/rr_arbiter/cases/performance.json"
+    },
+    {
+      "id": "read_L2",
+      "version": 1,
+      "scenario_id": "read",
+      "kind": "bit",
+      "level": "L2",
+      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "derived_from": "read_L1"
+    },
+    {
+      "id": "write_L2",
+      "version": 1,
+      "scenario_id": "write",
+      "kind": "bit",
+      "level": "L2",
+      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "derived_from": "write_L1"
+    }
+  ],
+  "test_cases": [
+    {
+      "id": "write_traffic",
+      "scenario_id": "write",
+      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "kind": "workload",
+      "points": [
+        "destination_gap",
+        "worst_source_gap"
+      ]
+    },
+    {
+      "id": "read_traffic",
+      "scenario_id": "read",
+      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "kind": "workload",
+      "points": [
+        "max_depth",
+        "max_fifo_wait",
+        "total_fifo_wait",
+        "max_latency",
+        "total_latency"
+      ]
+    }
+  ],
+  "test_points": [
+    {
+      "id": "destination_gap",
+      "requirement": "各目的端总分配数极差"
+    },
+    {
+      "id": "worst_source_gap",
+      "requirement": "所有源中，单源分配到各目的端的最大极差"
+    },
+    {
+      "id": "max_depth",
+      "requirement": "采样于入队后出队前的最大单源 FIFO 占用"
+    },
+    {
+      "id": "max_fifo_wait",
+      "requirement": "入队至握手的最大拍数"
+    },
+    {
+      "id": "total_fifo_wait",
+      "requirement": "入队至握手的累计拍数"
+    },
+    {
+      "id": "max_latency",
+      "requirement": "原始到达至握手的最大拍数"
+    },
+    {
+      "id": "total_latency",
+      "requirement": "原始到达至握手的累计拍数"
+    }
+  ],
+  "parent_revision": 1
+}

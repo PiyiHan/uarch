@@ -1,0 +1,12 @@
+{"cycle": 0, "inputs": {"rst": 1, "in_valid": 0, "out_ready": 0, "in_data": 1971210}, "expected": {"in_ready": 0, "out_idx": 0, "out_data": 0, "out_valid": 0}}
+{"cycle": 1, "inputs": {"rst": 0, "in_valid": 4, "out_ready": 0, "in_data": 1971210}, "expected": {"in_ready": 0, "out_idx": 2, "out_data": 30, "out_valid": 1}}
+{"cycle": 2, "inputs": {"rst": 0, "in_valid": 5, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 4, "out_idx": 2, "out_data": 30, "out_valid": 1}}
+{"cycle": 3, "inputs": {"rst": 0, "in_valid": 1, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 1, "out_idx": 0, "out_data": 10, "out_valid": 1}}
+{"cycle": 4, "inputs": {"rst": 0, "in_valid": 7, "out_ready": 0, "in_data": 1971210}, "expected": {"in_ready": 0, "out_idx": 1, "out_data": 20, "out_valid": 1}}
+{"cycle": 5, "inputs": {"rst": 1, "in_valid": 7, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 0, "out_idx": 0, "out_data": 0, "out_valid": 0}}
+{"cycle": 6, "inputs": {"rst": 0, "in_valid": 7, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 1, "out_idx": 0, "out_data": 10, "out_valid": 1}}
+{"cycle": 7, "inputs": {"rst": 0, "in_valid": 7, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 2, "out_idx": 1, "out_data": 20, "out_valid": 1}}
+{"cycle": 8, "inputs": {"rst": 0, "in_valid": 7, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 4, "out_idx": 2, "out_data": 30, "out_valid": 1}}
+{"cycle": 9, "inputs": {"rst": 0, "in_valid": 3, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 1, "out_idx": 0, "out_data": 10, "out_valid": 1}}
+{"cycle": 10, "inputs": {"rst": 0, "in_valid": 2, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 2, "out_idx": 1, "out_data": 20, "out_valid": 1}}
+{"cycle": 11, "inputs": {"rst": 0, "in_valid": 0, "out_ready": 1, "in_data": 1971210}, "expected": {"in_ready": 0, "out_idx": 0, "out_data": 0, "out_valid": 0}}

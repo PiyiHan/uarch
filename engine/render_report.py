@@ -295,7 +295,8 @@ def project_view(store, records, project, contract):
     summary = table(['节点','冻结快照','任务','自检 / 上限','独立检查'],rows)
     if synthesis:
         summary += '<h3>快速综合 · 通用映射，非签核</h3>' + table(['节点','顶层','参数','Lint','单元','触发器','逻辑深度','版本'], synthesis)
-    summary += workload_view(groups, load(contract).get('metrics', []))
+    fields = load(contract).get('metrics', [])
+    summary += workload_view(groups, fields)
     return summary + ''.join(details)
 
 
@@ -308,20 +309,36 @@ def workload_view(groups, fields):
         summary += f'<h3>{code(level)} · 环境组 {code(env[:12])} · {code(primary)} / 其余 {len(holdout)} 组最坏值</h3>'
         summary += '<p class="sub">按指标分别取最坏值，不代表同一组流量。检查通过不代表优化目标达标。</p>'
         metrics = []
+        changes = []
+        candidates = dict(sorted(candidates.items(), key=lambda pair: pair[0] != 'baseline'))
         for field in fields:
             if level not in field.get("levels", LEVELS):
                 continue
             scenario, name = field['scenario_id'], field['id']
             worst = max if field['direction'] == 'minimize' else min
-            row = [code(scenario), code(name), code(field['unit'])]
-            for workloads in candidates.values():
+            direction = '↓ 越低越好' if field['direction'] == 'minimize' else '↑ 越高越好'
+            row = [code(scenario), code(name), code(field['unit']), direction]
+            reference = None
+            for candidate, workloads in candidates.items():
                 samples = [workloads[k].get(scenario, {}).get(name) for k in [primary, *holdout]]
                 if not all(type(v) in (int, float) for v in samples):
                     row.append('—')
                 else:
-                    row.append(code(f'{samples[0]} / {worst(samples[1:], default="—")}'))
+                    value = samples[0]
+                    row.append(code(f'{value} / {worst(samples[1:], default="—")}'))
+                    if candidate == 'baseline':
+                        reference = value
+                    elif reference is not None and value != reference:
+                        diff = value - reference
+                        ratio = f' ({100 * diff / abs(reference):+.1f}%)' if reference else ''
+                        better = (diff < 0) == (field['direction'] == 'minimize')
+                        changes.append((code(candidate), code(f'{scenario}.{name}'), code(f'{reference} → {value}'),
+                                        code(f'{diff:+}{ratio}'), '改善' if better else '退化'))
             metrics.append(row)
-        summary += table(['场景','指标','单位', *candidates], metrics)
+        if changes:
+            summary += f'<h3>相对 baseline 的变化 · {code(primary)}</h3>' + table(
+                ['候选', '场景.指标', '基线 → 候选', '差值', '按指标方向'], changes)
+        summary += table(['场景','指标','单位','方向', *candidates], metrics)
     return summary
 
 
@@ -360,16 +377,17 @@ def main():
         if exploration:
             sections += (("experiments", "PPA 预估 · 非实测", exploration),)
         if args.project and contract:
-            sections += (("evidence", "节点证据", project_view(store,records,args.project,contract)),)
+            sections = (("evidence", "验收与指标对比", project_view(store,records,args.project,contract)),) + sections
     except (OSError, ValueError) as error:
         parser.error(str(error))
+    title_text = escape(load(contract)['design']) if contract else 'uarch'
     navigation = "".join(f'<a href="#{key}">{title}</a>' for key, title, _ in sections)
     content = "".join(f'<section id="{key}"><h2>{title}</h2>{body}</section>' for key, title, body in sections)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(f'''<!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>uarch 设计报告</title><style>{STYLE}</style></head>
-<body><main><header><h1>uarch 设计报告</h1><nav aria-label="报告章节">{navigation}</nav></header>{content}</main></body></html>\n''',
+<title>{title_text} · uarch 设计报告</title><style>{STYLE}</style></head>
+<body><main><header><h1>{title_text} · uarch 设计报告</h1><nav aria-label="报告章节">{navigation}</nav></header>{content}</main></body></html>\n''',
                            encoding="utf-8")
     print(args.output.resolve())
 

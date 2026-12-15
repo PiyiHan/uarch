@@ -42,7 +42,7 @@ export PATH="$base/oss-cad-suite/bin:$PATH"
 
 ```sh
 yosys -V
-yosys -Q -m slang -p 'help read_slang'   # 层次拓扑需要这个插件
+yosys -Q -m slang -p 'help read_slang'   # 层次拓扑和六个独立设计的综合需要此插件
 verilator --version
 iverilog -V
 python3 --version
@@ -50,5 +50,7 @@ python3 --version
 ./uarch eda doctor
 ./uarch eda fast --top rr_arbiter --work "$(mktemp -d)/check" benchmarks/rr_arbiter/rtl/rr_arbiter.sv
 ```
+
+在离线机验证新套件时，先运行 `python3 -B benchmarks/run_all.py --output-root "$(mktemp -d)/smoke" pulp_id_queue`，再按[完整回归说明](validation.md)执行。
 
 `eda fast` 需要 Yosys 和 Verilator。批量 Verilator 仿真还应检查 `make` 和 C++ 编译器；`dot` 可用于生成图形。若站点禁用 home 执行，请使用管理员许可的可执行目录。出错请记录 OS、架构、工具版本和第一条诊断。仅在本机 macOS 测过框架，Linux 包需目标机验证。

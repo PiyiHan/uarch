@@ -52,7 +52,7 @@ module cc_stream_omega_net #(
 ## 3. Cycle-Accurate Timing & Behavioral Rules
 
 ### 3.1 Reset and Clear Signals
-- **`rst_ni` (Active-Low Asynchronous Reset)**: When `rst_ni == 1'b0`, all internal registers, spill buffers, and round-robin arbitration pointers reset immediately, driving `valid_o = '0`.
+- **`rst_ni` (Active-Low Asynchronous Reset)**: When `rst_ni == 1'b0`, all internal registers, spill buffers, and round-robin arbitration pointers reset immediately, clearing buffered valid bits. For a combinational path, the source must keep `valid_i` low during reset.
 - **`clr_i` (Active-High Synchronous Flush)**: When `clr_i == 1'b1` at `posedge clk_i`, any internal spill-register storage stages synchronously clear to empty.
 - **`clr_arb_i` (Active-High Synchronous Arbiter Reset)**: When `clr_arb_i == 1'b1` at `posedge clk_i` (asserted only while no `valid_i` transfers are active), internal round-robin priority states reset to `'0`.
 
@@ -70,7 +70,7 @@ module cc_stream_omega_net #(
 - **Degenerate Single-Stage Case (`NumInp <= Radix && NumOut <= Radix`)**: Operates as a single `NumInp × NumOut` crossbar switch stage (using `rr_i` when `ExtPrio == 1'b1`).
 - **Multi-Stage Omega Case (`NumInp > Radix || NumOut > Radix`)**:
   - Let `SelW = $clog2(Radix)`, `MaxPorts = (NumOut > NumInp) ? NumOut : NumInp`, and let `NumLevels = max(1, ceil(ceil(log2(MaxPorts)) / SelW))` so that `NumLanes = Radix ** NumLevels >= MaxPorts` and `$clog2(NumLanes)` is an exact multiple of `SelW`.
-  - The network comprises `NumLevels` stages, each containing `NumRouters = NumLanes / Radix` switch boxes of size `Radix × Radix`. Unused boundary lanes (`>= NumInp` at ingress, `>= NumOut` at egress) are tied off (`valid = 0`, `ready = 0`).
+  - The network comprises `NumLevels` stages, each containing `NumRouters = NumLanes / Radix` switch boxes of size `Radix × Radix`. For external input `i`, set `lane = NumLanes - 1 - i`; connect to first-stage router `lane % NumRouters`, port `lane / NumRouters`. Unused ingress ports have valid zero; unused egress lanes (`>= NumOut`) have ready zero.
   - Adjacent stages are wired via perfect-shuffle permutation (`lane = Radix * router + port` at stage `s` connects to router `lane % NumRouters`, input `lane / NumRouters` at stage `s + 1`), and stage `s` (`0 <= s < NumLevels`) routes using base-`Radix` destination digit `sel[SelW * (NumLevels - 1 - s) +: SelW]`.
 
 ### 3.4 AXI Valid/Ready Handshaking, Lock-In Arbitration, and Spill Registers

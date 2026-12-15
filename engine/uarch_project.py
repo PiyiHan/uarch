@@ -428,9 +428,15 @@ def add_commands(commands):
     p = commands.add_parser("project", help="resolve project, validate frozen nodes or render evidence")
     p.add_argument("--file", type=Path, default=Path("uarch.project.json"))
     actions = p.add_subparsers(dest="action", required=True)
-    create = actions.add_parser("create", help="copy one design template to a new workspace")
+    create = actions.add_parser("create", help="copy a template or raw design inputs to a new workspace")
     create.add_argument("template", type=Path)
     create.add_argument("destination", type=Path)
+    create.add_argument(
+        "--include",
+        action="append",
+        metavar="NAME",
+        help="copy only this top-level file or directory (repeatable)",
+    )
     actions.add_parser("show")
     actions.add_parser("init").add_argument("node", nargs="?", default="baseline")
     actions.add_parser("check").add_argument("node")
@@ -474,27 +480,42 @@ def run(args, store, validate):
         dest = args.destination.resolve()
         if dest.exists() or dest.is_relative_to(source) or not source.is_dir():
             raise ValueError("choose a new workspace outside the template")
+        exclude = {".git", ".uarch", "reports", "exports", "__pycache__", ".ruff_cache", ".pytest_cache"}
+        available = {p.name for p in source.iterdir()} - exclude
+        if args.include:
+            selected = set(args.include)
+            if not selected <= available:
+                raise ValueError(f"unknown or reserved input: {sorted(selected - available)}")
+            exclude.update(available - selected)
+        elif not available:
+            raise ValueError("no project inputs found")
         dest.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
             stage = Path(tmp) / "workspace"
-            tree.copy_sources(
-                source,
-                stage,
-                exclude={
-                    ".uarch",
-                    "reports",
-                    "exports",
-                    ".ruff_cache",
-                    ".pytest_cache",
-                },
-            )
-            cfg = project(stage / "uarch.project.json", validate)
-            if any(not cfg[k].is_relative_to(stage) for k in ("contract", "source")):
-                raise ValueError("template source and contract must be inside the design")
+            tree.copy_sources(source, stage, exclude=exclude)
+            configured = (stage / "uarch.project.json").exists()
+            if configured:
+                cfg = project(stage / "uarch.project.json", validate)
+                if any(not cfg[k].is_relative_to(stage) for k in ("contract", "source")):
+                    raise ValueError("template source and contract must be inside the design")
             (stage / "reports").mkdir()
             stage.rename(dest)
-        return {"workspace": str(dest), "manifest": str(dest / "uarch.project.json")}
+        return {"workspace": str(dest), "manifest": str(dest / "uarch.project.json") if configured else None}
     root = args.file.resolve().parent
+    if not args.file.exists() and args.file == Path("uarch.project.json"):
+        if args.command == "project" and args.action == "show":
+            # Inventory only: do not guess a level, approve a design, or run an imported script.
+            return {
+                "entry": "unconfigured",
+                "manifest": None,
+                "workspace": str(root),
+                "inputs": sorted(
+                    p.name
+                    for p in root.iterdir()
+                    if not p.name.startswith(".") and p.name not in ("reports", "exports", "__pycache__")
+                ),
+            }
+        raise ValueError("unconfigured workspace: supply uarch.project.json and a contract before running")
     cfg = project(args.file.resolve(), validate)
     if args.command == "job":
         return start(args, store, cfg)

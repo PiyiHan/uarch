@@ -1,12 +1,30 @@
 # uarch
 
-设计师通过主 Agent 控制探索。框架管理节点、证据、派发和报告；各 Design 自带规格、策略、测试及验收命令。
+设计师通过主 Agent 控制探索。框架管理节点、证据、派发和报告；设计可以从不完整的原始资料开始，也可以使用已配置模板。
 
-## 从模板创建独立 Workspace
+[架构与职责](docs/architecture.md) · [验证与回归](docs/validation.md) · [六个独立设计](benchmarks/README.md) · [离线工具](docs/yosys-offline.md)
 
-- `engine/` 是通用引擎，根目录 `uarch` 是命令入口。`tests/` 是仓库回归，不会复制到设计目录。
-- `benchmarks/<design>/` 是一份可复制的设计模板。见[仲裁器模板](benchmarks/rr_arbiter/uarch.project.json)。`benchmarks/env_probe` 是单独的采样测试夹具，不是项目模板。
-- Workspace 是可写副本，可放在仓库外，也可放在 Git 忽略的 `workspaces/` 下。创建时不带历史树、报告或工具缓存。不要覆盖已有工作区。初始化后不要移动目录，证据含绝对路径。
+## 选择入口
+
+`engine/` 是通用引擎，`uarch` 是命令入口；`tests/` 是仓库回归。`benchmarks/` 只保存可复用输入，运行副本放在 Git 忽略的 `workspaces/` 或仓库外。不要在源设计里直接跑项目命令。
+
+### 原始输入：六个独立 Benchmark
+
+`axi_crossbar`、`axis_ram_switch`、`pulp_id_queue`、`pulp_omega_net`、`bsg_wormhole_router` 和 `opentitan_hmac` 不携带框架清单。可只给设计者所需的部分：
+
+```sh
+./uarch project create benchmarks/pulp_id_queue workspaces/queue-task --include spec.md
+./uarch -C workspaces/queue-task project show
+# 仅 RTL 用 --include rtl；组合输入可重复 --include。默认复制完整设计。
+# 控制器独立评测，candidate-rtl 只含待测设计源文件：
+python3 -B benchmarks/pulp_id_queue/verify.py --rtl-dir /path/to/candidate-rtl --output "$(mktemp -d)/check"
+```
+
+没有默认清单时 `show` 返回 `unconfigured` 和已有条目，不自动执行 `verify.py`。主控与设计师确认目标，补齐可执行输入，写入 Contract 和 Manifest 后再 `init`。若需要隐藏 TB，不能默认复制全目录；由控制端单独持有评测器。切片用于本地实验，分发时保留上游许可证和声明。
+
+### 已配置模板：分层仲裁器示例
+
+以下 `ua` 示例只适用于 [rr_arbiter](benchmarks/rr_arbiter/uarch.project.json)。`env_probe` 是单独的采样夹具。
 
 ```sh
 W=workspaces/my-arbiter
@@ -120,7 +138,7 @@ ua --store .uarch/regression/tree project --file uarch.regression.json init
 ua --store .uarch/regression/tree project --file uarch.regression.json check baseline
 ```
 
-回归不需要历史实验或云模型。硬件部分需要 Icarus、Verilator 和带 Slang 的 Yosys。Graphviz 可生成嵌入报告的 SVG。详见[实验口径](benchmarks/rr_arbiter/specs/arbiter_performance.md)、[实施计划](docs/POC_PLAN.md)。
+回归不需要历史实验或云模型。硬件部分需要 Icarus、Verilator 和带 Slang 的 Yosys。Graphviz 可生成嵌入报告的 SVG。详见[实验口径](benchmarks/rr_arbiter/specs/arbiter_performance.md)、[集成测试和已知边界](docs/validation.md)。
 
 ```sh
 ua cases monitor tests/cases/ports.json --output monitor.svh
@@ -150,7 +168,7 @@ done
 
 ## EDA 接口
 
-单一调用边界在 `uarch_eda.py`。默认为 Verilator 批量仿真、Icarus 交互仿真、Yosys 综合和 Slang 拓扑分析。`benchmarks.env_probe` 专门用固定的开源工具对照两条采样路径。`./uarch eda doctor` 列出默认后端、缺失依赖 `missing_for_backends`、`fast_rtl`、Slang 加载结果和独立的 `flows` 状态。它试加载 Yosys Slang 插件；商业流程只检查 argv 首个可执行文件及 DC Tcl 可读性，不运行商业工具，不检查脚本内部依赖或许可证。未选用的商业流程缺失不阻止开源检查。把 `eda.example.json` 复制到本地受信任的配置目录，设置 `UARCH_EDA_CONFIG` 指向其绝对路径；`tools` 字段可以替换为站点包装脚本路径。运行仍需在配置了许可证和运行环境的主机上进行。
+引擎调用边界在 `engine/uarch_eda.py`。独立 Benchmark 的 `verify.py` 自行调用 Verilator 和 Yosys Slang，不受这里的后端配置影响。默认为 Verilator 批量仿真、Icarus 交互仿真、Yosys 综合和 Slang 拓扑分析。`benchmarks.env_probe` 专门用固定的开源工具对照两条采样路径。`./uarch eda doctor` 列出默认后端、缺失依赖 `missing_for_backends`、`fast_rtl`、Slang 加载结果和独立的 `flows` 状态。它试加载 Yosys Slang 插件；商业流程只检查 argv 首个可执行文件及 DC Tcl 可读性，不运行商业工具，不检查脚本内部依赖或许可证。未选用的商业流程缺失不阻止开源检查。把 `eda.example.json` 复制到本地受信任的配置目录，设置 `UARCH_EDA_CONFIG` 指向其绝对路径；`tools` 字段可以替换为站点包装脚本路径。运行仍需在配置了许可证和运行环境的主机上进行。
 
 ```sh
 ./uarch eda simulate --backend vcs --top tb --work .uarch/vcs-test --dry-run /path/to/IP.vp /path/to/tb.sv

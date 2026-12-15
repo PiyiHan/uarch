@@ -175,6 +175,7 @@ module tb_axi_crossbar #(
     int total_beats_transferred = 0;
     always @(posedge clk) begin
         sim_cycles <= sim_cycles + 1;
+        if (sim_cycles > 100000) $fatal(1, "Global timeout, including partial strobe phase");
         if (!rst) begin
             total_beats_transferred <= total_beats_transferred
                                      + $countones(s_axi_wvalid & s_axi_wready)
@@ -227,6 +228,8 @@ module tb_axi_crossbar #(
             timeout = 0;
             forever begin
                 #8;
+                if ($test$plusargs("strict_decerr") && exp_resp == 2'b11 && s_axi_bvalid[s])
+                    $fatal(1, "DECERR before last W handshake, beat %0d", b);
                 accepted = s_axi_wready[s];
                 @(posedge clk);
                 #1;
@@ -370,7 +373,12 @@ module tb_axi_crossbar #(
             s_axi_wlast[1]  = 1'b0;
 
             s_axi_bready[1] = 1'b1;
-            forever begin #8; ok = s_axi_bvalid[1]; @(posedge clk); #1; if (ok) break; end
+            forever begin
+                #8; ok = s_axi_bvalid[1];
+                if (ok && (s_axi_bid[S_ID_WIDTH +: S_ID_WIDTH] !== 4'd3 || s_axi_bresp[2 +: 2] !== 0))
+                    $fatal(1, "Partial strobe BID/BRESP mismatch");
+                @(posedge clk); #1; if (ok) break;
+            end
             s_axi_bready[1] = 1'b0;
 
             s_axi_arid[2*S_ID_WIDTH +: S_ID_WIDTH]   = 4'd7;
@@ -386,6 +394,9 @@ module tb_axi_crossbar #(
             forever begin
                 #8;
                 ok = s_axi_rvalid[2];
+                if (ok && (s_axi_rid[2*S_ID_WIDTH +: S_ID_WIDTH] !== 4'd7 ||
+                           s_axi_rresp[4 +: 2] !== 0 || s_axi_rlast[2] !== 1'b1))
+                    $fatal(1, "Partial strobe RID/RRESP/RLAST mismatch");
                 if (ok && s_axi_rdata[2*DATA_WIDTH +: DATA_WIDTH] !== {16'hCAFE, word_pattern(0, 0, 99, 0)[15:0]})
                     $fatal(1, "Partial strobe merge failed: got %h", s_axi_rdata[2*DATA_WIDTH +: DATA_WIDTH]);
                 @(posedge clk);

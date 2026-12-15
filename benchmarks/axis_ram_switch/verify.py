@@ -95,6 +95,7 @@ def run_simulation(rtl_dir: Path, rtl_files: list[Path], work: Path) -> dict:
         "verilator",
         "--binary",
         "--timing",
+        "--assert",
         "-Wno-fatal",
         "-j",
         "2",

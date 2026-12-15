@@ -103,6 +103,7 @@ module tb_pulp_omega_net #(
         prev_ready = '1;
 
         for (int c = 0; c < max_cycles; c++) begin
+            bit [NumInp-1:0] accepted;
             #1;
             // Drive inputs maintaining strict AXI valid stability once asserted
             for (int i = 0; i < NumInp; i++) begin
@@ -126,6 +127,16 @@ module tb_pulp_omega_net #(
             end
 
             #8;
+            // Queue accepted inputs first: a bypassed stage can also deliver this beat now.
+            accepted = '0;
+            for (int i = 0; i < NumInp; i++) begin
+                if (inp_valid[i] && inp_ready[i]) begin
+                    tx_item_t sent = tx_q[i].pop_front();
+                    accepted[i] = 1'b1;
+                    exp_fifo[i][int'(sent.dst)].push_back(sent.data);
+                end
+            end
+
             // Verify AXI egress stall stability & dequeue handshakes
             for (int j = 0; j < NumOut; j++) begin
                 if (prev_valid[j] && !prev_ready[j]) begin
@@ -152,19 +163,12 @@ module tb_pulp_omega_net #(
             prev_data  = out_data;
             prev_idx   = out_idx;
 
-            for (int i = 0; i < NumInp; i++) begin
-                if (inp_valid[i] && inp_ready[i]) begin
-                    tx_item_t sent = tx_q[i].pop_front();
-                    exp_fifo[i][int'(sent.dst)].push_back(sent.data);
-                end
-            end
-
             @(posedge clk);
 
             // Drop valid on inputs that handshook at posedge and load next gap
             #1;
             for (int i = 0; i < NumInp; i++) begin
-                if (inp_valid[i] && (tx_q[i].size() == 0 || inp_data[i] != tx_q[i][0].data)) begin
+                if (accepted[i]) begin
                     inp_valid[i]  = 1'b0;
                     in_gap_cnt[i] = (tx_q[i].size() > 0) ? tx_q[i][0].gap : 4'd0;
                 end

@@ -96,7 +96,7 @@ module axis_ram_switch #
 - **Stream Identifier (`tid`)**:
   - When `ID_ENABLE == 0`: `m_axis_tid = '0`.
   - When `ID_ENABLE != 0` and `UPDATE_TID == 0`: `m_axis_tid` zero-extends/truncates the frame's `s_axis_tid`.
-  - When `ID_ENABLE != 0` and `UPDATE_TID != 0`: `m_axis_tid[S_ID_WIDTH-1:0] = s_axis_tid`, and for `S_COUNT > 1` the originating input port index `s[CL_S_COUNT-1:0]` is placed at `m_axis_tid[S_ID_WIDTH +: CL_S_COUNT]`.
+  - When `ID_ENABLE != 0` and `UPDATE_TID != 0`: `m_axis_tid[S_ID_WIDTH-1:0] = s_axis_tid`, and for `S_COUNT > 1` the originating input port index `s[CL_S_COUNT-1:0]` is placed at `m_axis_tid[M_ID_WIDTH-1 -: CL_S_COUNT]`. Use `M_ID_WIDTH >= S_ID_WIDTH + CL_S_COUNT` to retain the full source ID.
 - **User Sideband (`tuser`)**:
   - Forwarded on the final beat (`tlast`) when `USER_ENABLE != 0`; driven to `'0` when `USER_ENABLE == 0`.
 
@@ -104,12 +104,13 @@ module axis_ram_switch #
 - Each input `s` owns a virtual data buffer of capacity `FIFO_DEPTH` words (bytes when `KEEP_ENABLE` is active) and a frame descriptor FIFO of depth `CMD_FIFO_DEPTH`.
 - **Store-and-Forward Commit**: Bytes of an incoming frame are written sequentially starting from the current frame base pointer. A frame becomes visible to output arbitration **only after** its `s_axis_tlast` beat is accepted without bad-frame or overflow drop.
 - **Bad-Frame Rollback (`DROP_BAD_FRAME != 0` and `USER_ENABLE != 0`)**:
-  - If on the `s_axis_tlast` beat handshake `(s_axis_tuser[s*USER_WIDTH +: USER_WIDTH] & USER_BAD_FRAME_MASK) == (USER_BAD_FRAME_VALUE & USER_BAD_FRAME_MASK)` (or if the destination fails routing decode):
+  - If on the `s_axis_tlast` beat handshake `(s_axis_tuser[s*USER_WIDTH +: USER_WIDTH] & USER_BAD_FRAME_MASK) == (USER_BAD_FRAME_VALUE & USER_BAD_FRAME_MASK)`:
     - The write pointer rolls back to the frame base pointer, discarding the entire frame from memory so zero beats of the bad frame ever appear on `m_axis_*`;
     - `status_bad_frame[s]` pulses `1'b1` for **1 clock cycle** (while `status_good_frame[s]` stays `0`).
+- **Unroutable destinations**: Discard the frame through its last beat without committing a descriptor. A routing miss alone is not a bad-user-tag pulse.
 - **Overflow Handling**:
-  - When `DROP_WHEN_FULL == 0`: `s_axis_tready[s]` deasserts whenever the virtual data buffer or command FIFO for input `s` lacks space, applying lossless backpressure (`status_overflow[s] = 0`).
-  - When `DROP_WHEN_FULL != 0`: `s_axis_tready[s]` stays asserted; if buffer or command capacity runs out mid-frame (or before frame start), the entire incoming frame is dropped/rolled back through `s_axis_tlast` and `status_overflow[s]` pulses `1'b1` for **1 clock cycle**.
+  - When `DROP_WHEN_FULL == 0`: `s_axis_tready[s]` deasserts whenever the virtual data buffer or command FIFO for input `s` lacks space, applying backpressure for frames that fit. An oversized frame filling the buffer before its own final beat must instead be drained and dropped, with overflow reported.
+  - When `DROP_WHEN_FULL != 0`: data-buffer fullness alone does not block acceptance; command space, routing and RAM arbitration may still cause backpressure. On data overflow, the entire incoming frame is dropped/rolled back through `s_axis_tlast` and `status_overflow[s]` pulses `1'b1` for **1 clock cycle**.
 - **Good-Frame Telemetry**:
   - Every frame committed to the descriptor queue pulses `status_good_frame[s] = 1'b1` for **1 clock cycle**.
 

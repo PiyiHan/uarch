@@ -11,7 +11,8 @@
 module tb_pulp_id_queue #(
     parameter int unsigned IdWidth  = 4,
     parameter int unsigned Capacity = 16,
-    parameter bit          FullBw   = 1'b1
+    parameter bit          FullBw   = 1'b1,
+    parameter bit          CutOupPopInpGnt = 1'b0
 );
     localparam int unsigned N_IDS = 1 << IdWidth;
     typedef logic [IdWidth-1:0] id_t;
@@ -45,6 +46,7 @@ module tb_pulp_id_queue #(
         .IdWidth(IdWidth),
         .Capacity(Capacity),
         .FullBw(FullBw),
+        .CutOupPopInpGnt(CutOupPopInpGnt),
         .data_t(data_t)
     ) dut (
         .clk_i(clk),
@@ -109,7 +111,8 @@ module tb_pulp_id_queue #(
         input data_t ex_val,
         input data_t ex_msk
     );
-        bit in_accepted, out_accepted, out_valid_s, ex_accepted, ex_match_s;
+        bit in_accepted, out_accepted, out_valid_s, ex_match_s;
+        bit expected_in, expected_out, will_pop;
         data_t out_data_s;
 
         #1;
@@ -135,11 +138,21 @@ module tb_pulp_id_queue #(
         out_accepted = oup_req && oup_gnt;
         out_valid_s  = oup_data_valid;
         out_data_s   = oup_data;
-        ex_accepted  = exists_req && exists_gnt;
         ex_match_s   = exists_out;
 
         if (!do_clr) begin
-            if (ex_accepted) begin
+            // Derive grants from the reference queues, never from the DUT's acceptance.
+            expected_out = do_oup && (FullBw || !do_inp || total_count == Capacity);
+            will_pop = expected_out && do_pop && ref_q[id_out].size() != 0;
+            expected_in = total_count < Capacity || (FullBw && !CutOupPopInpGnt && will_pop);
+            if (exists_gnt !== do_ex || (!do_ex && exists_out !== 1'b0))
+                $fatal(1, "cycle=%0d exists handshake mismatch", sim_cycles);
+            if (inp_gnt !== expected_in || oup_gnt !== expected_out)
+                $fatal(1, "cycle=%0d push/pop grant mismatch", sim_cycles);
+            if ((!expected_out || ref_q[id_out].size() == 0) &&
+                (oup_data_valid !== 1'b0 || oup_data !== '0))
+                $fatal(1, "cycle=%0d expected idle output", sim_cycles);
+            if (do_ex) begin
                 bit exp_ex = ref_exists(ex_val, ex_msk);
                 if (ex_match_s !== exp_ex)
                     $fatal(1, "cycle=%0d EXISTS mismatch val=%h mask=%h exp=%b got=%b",

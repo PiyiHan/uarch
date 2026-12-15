@@ -98,6 +98,15 @@ module tb_axis_ram_switch #(
 
     // Egress monitors with randomized/periodic backpressure
     for (genvar m = 0; m < M_COUNT; m++) begin : gen_sink
+        // A stalled beat, including sidebands, must survive until accepted.
+        assert property (@(posedge clk) disable iff (rst)
+            m_axis_tvalid[m] && !m_axis_tready[m] |=> m_axis_tvalid[m] &&
+            $stable({m_axis_tdata[m*M_DATA_WIDTH +: M_DATA_WIDTH],
+                     m_axis_tkeep[m*M_KEEP_WIDTH +: M_KEEP_WIDTH], m_axis_tlast[m],
+                     m_axis_tid[m*M_ID_WIDTH +: M_ID_WIDTH],
+                     m_axis_tdest[m*M_DEST_WIDTH +: M_DEST_WIDTH],
+                     m_axis_tuser[m*USER_WIDTH +: USER_WIDTH]}))
+            else $fatal(1, "Egress %0d changed a stalled beat", m);
         int cur_byte_idx = 0;
         int active_src   = -1;
         int active_seq   = -1;
@@ -140,6 +149,10 @@ module tb_axis_ram_switch #(
                         $fatal(1, "Frame interleaving on egress %0d: active_src=%0d new_src=%0d", m, active_src, src_port);
                     end
 
+                    if (seq_tag != (active_seq & ((1 << S_ID_WIDTH) - 1)) ||
+                        m_axis_tdest[m*M_DEST_WIDTH +: M_DEST_WIDTH] !== '0 ||
+                        (m_axis_tlast[m] && m_axis_tuser[m*USER_WIDTH +: USER_WIDTH] !== '0))
+                        $fatal(1, "Unexpected sideband at egress %0d seq=%0d expected=%0d dest=%h user=%h", m, seq_tag, active_seq, m_axis_tdest[m*M_DEST_WIDTH +: M_DEST_WIDTH], m_axis_tuser[m*USER_WIDTH +: USER_WIDTH]);
                     for (int b = 0; b < M_KEEP_WIDTH; b++) begin
                         if (rx_keep[b]) begin
                             logic [7:0] exp_b;

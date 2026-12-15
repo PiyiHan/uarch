@@ -128,6 +128,7 @@ module tb_bsg_wormhole_router #(
         prev_r = '1;
 
         for (int c = 0; c < max_cycles; c++) begin
+            bit [DIRS-1:0] accepted;
             #1;
             for (int d = 0; d < DIRS; d++) begin
                 if (!in_valid[d] && (tx_head[d] < tx_tail[d])) begin
@@ -194,8 +195,9 @@ module tb_bsg_wormhole_router #(
             prev_v = out_valid;
             prev_r = out_ready;
 
+            accepted = in_valid & in_ready;
             for (int d = 0; d < DIRS; d++) begin
-                if (in_valid[d] && in_ready[d]) begin
+                if (accepted[d]) begin
                     tx_head[d] = tx_head[d] + 1;
                 end
             end
@@ -203,10 +205,10 @@ module tb_bsg_wormhole_router #(
             @(posedge clk);
             #1;
             for (int d = 0; d < DIRS; d++) begin
-                if (in_valid[d]) begin
+                if (accepted[d]) begin
                     if (tx_head[d] >= tx_tail[d]) begin
                         in_valid[d] = 1'b0;
-                    end else if (in_data[d*FLIT_WIDTH +: FLIT_WIDTH] != tx_flit_buf[d][tx_head[d]]) begin
+                    end else begin
                         if (tx_gap_buf[d][tx_head[d]] == 0) begin
                             in_valid[d]                         = 1'b1;
                             in_data[d*FLIT_WIDTH +: FLIT_WIDTH] = tx_flit_buf[d][tx_head[d]];

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 
-from render_report import hierarchy_view
+from render_report import hierarchy_view, workload_view
 
 
 SAMPLE = """module leaf(input logic clk, d, output logic q);
@@ -54,3 +54,16 @@ class HierarchyTest(unittest.TestCase):
             self.assertEqual(html.count("本层连接"), 7)
             self.assertIn("子模块 <code>top/right/second</code>", html)
             self.assertNotIn("top/left/first · q</code></td><td><code>instance:top/right/", html)
+
+
+class ComparisonTests(unittest.TestCase):
+    def test_delta_uses_a_matching_baseline_only(self):
+        fields = [dict(id="depth", scenario_id="synth", unit="levels", direction="minimize")]
+        def sample(n):
+            return {"public": {"synth": {"depth": n}}}
+        group = ("L2", "same", ("public",))
+        html = workload_view({group: {"new": sample(17), "baseline": sample(29)}}, fields)
+        self.assertIn("-41.4%", html)
+        self.assertIn("改善", html)
+        separate = {group: {"baseline": sample(29)}, ("L2", "other", ("public",)): {"new": sample(17)}}
+        self.assertNotIn("-41.4%", workload_view(separate, fields))

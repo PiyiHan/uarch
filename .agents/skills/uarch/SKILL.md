@@ -3,9 +3,9 @@ name: uarch
 description: Orchestrate designer-led exploration, bounded workers, evidence review and approved level transitions with uarch.
 ---
 
-Create only if needed: `./uarch project create benchmarks/DESIGN WORKSPACE`. Never run in a template. Prefix commands with `./uarch -C WORKSPACE`; use a consistent store. Reports default to `reports/index.html`. `project --file MANIFEST show` gives the contract, inputs and budgets. Use the same `--file` after `project` and `job start` (default `uarch.project.json`).
+Create only if needed: `./uarch project create benchmarks/DESIGN WORKSPACE`. For partial inputs repeat `--include NAME`; otherwise the whole template is copied. Never run in a template. Prefix commands with `./uarch -C WORKSPACE`; use a consistent store. Reports default to `reports/index.html`. `project --file MANIFEST show` gives the contract, inputs and budgets. Use the same `--file` after `project` and `job start` (default `uarch.project.json`).
 
-1. Use the designer's request and `project show` inventory to choose the starting point and tests. Preserve existing baselines. Mark inferred behavior as a hypothesis.
+1. Use the designer's request and `project show` inventory to choose the starting point and tests. For `unconfigured` inputs, agree on a contract and prepare the project manifest before initialization. Preserve existing baselines. Mark inferred behavior as a hypothesis.
 2. Clarify intent and test points. Separate hard gates, preferences and optional scoring. Propose per-scenario metrics with units, direction and `levels`; leave uncertainties in the draft. Changed criteria require a new contract revision, not edits to frozen records. `project init`, then `project check baseline`.
 3. `job start ID --parent PARENT --level LEVEL --task TASK --model MODEL` once per authorized candidate. Share only approved files and public constraints; never send secrets or held-out inputs. The worker iterates via `./uarch-check` within budget. `job status ID` or `job cancel ID`; resolve unknown or timed-out sessions before retrying.
 4. On `returned`, `job collect ID`, review changes, `tree freeze ID`, `project check ID`. Compare independent `measurements` by level, scenario and workload, not a worker score. `tree assess ID --file FILE` records area, timing, optional power, assumptions and recommendation as estimates, not measurements.

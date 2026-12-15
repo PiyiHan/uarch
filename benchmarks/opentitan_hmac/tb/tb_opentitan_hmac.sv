@@ -87,6 +87,11 @@ module tb_opentitan_hmac;
                 w[(3 - b)*8 +: 8] = msg_buf[pos + b];
                 m[3 - b]          = 1'b1;
             end
+            // Optional spec probe: same abc, with a hole in the byte mask.
+            if ($test$plusargs("sparse_mask") && label == "SHA256_abc") begin
+                w = 32'h61006263;
+                m = 4'b1011;
+            end
             msg_data  = w;
             msg_mask  = m;
             msg_valid = 1'b1;
@@ -116,13 +121,18 @@ module tb_opentitan_hmac;
         saw_done = 1'b0;
         while (!saw_done) begin
             #8;
-            if (hash_done) saw_done = 1'b1;
+            if (hash_done) begin
+                if ($test$plusargs("strict_done") && digest !== expected_digest)
+                    $fatal(1, "Wrong digest on done in %s", label);
+                saw_done = 1'b1;
+            end
             @(posedge clk);
             #1;
             timeout++;
             if (timeout > 4000) $fatal(1, "TIMEOUT hash_done in %s", label);
         end
 
+        if (hash_done !== 1'b0) $fatal(1, "done longer than one cycle in %s", label);
         if (digest !== expected_digest) begin
             $fatal(1, "DIGEST MISMATCH in %s\n  exp=%064x\n  got=%064x", label, expected_digest, digest);
         end

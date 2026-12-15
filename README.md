@@ -1,41 +1,99 @@
 # uarch
 
-`uarch` 管理面向策略探索和 RTL 优化的分层节点。设计师通过主 Agent 审阅目标和候选。CLI 管理 contract、父子快照、worker 调用和 RTL 拓扑。项目自己的脚本负责仿真、测量和综合。
+设计师通过主 Agent 控制探索。框架管理节点、证据、派发和报告；各 Design 自带规格、策略、测试及验收命令。
 
-- [当前实施和命令](POC_PLAN.md)
-- [原始设计方案](Agent_辅助分层微架构_RTL_设计与_PPA_优化框架方案.md)
-- [仲裁器功能规格](specs/rr_arbiter.md)
+## 从模板创建独立 Workspace
 
-## 主控推荐入口：一份运行配置，三类动作
-
-Spec 描述设计，Contract 规定场景、目标和验收标准，CLI 帮助列出工具能力。[uarch.project.json](uarch.project.json) 只把现有项目接到这些能力：`contract` 指向目标，`source` 指向待复制的设计目录，`level` 是起始层级，`editable` 是允许给 worker 的文件，`check` 是项目自己的验收命令。文件名相对入口文件，`editable` 相对 `source`。此示例是 L2 仲裁器回归，不能代表 L1 算法探索或所有 contract 场景都已覆盖。
+- `engine/` 是通用引擎，根目录 `uarch` 是命令入口。`tests/` 是仓库回归，不会复制到设计目录。
+- `benchmarks/<design>/` 是一份可复制的设计模板。见[仲裁器模板](benchmarks/rr_arbiter/uarch.project.json)。`benchmarks/env_probe` 是单独的采样测试夹具，不是项目模板。
+- Workspace 是可写副本，可放在仓库外，也可放在 Git 忽略的 `workspaces/` 下。创建时不带历史树、报告或工具缓存。不要覆盖已有工作区。初始化后不要移动目录，证据含绝对路径。
 
 ```sh
-./uarch.py project show
-./uarch.py project init
-./uarch.py project check baseline
-# 仅对已获授权的模型与可外发输入执行。task.md 由主控准备，包含目标、约束、交付说明。
-./uarch.py job start narrow --parent baseline --level L3 --task task.md --model opencode/deepseek-v4.1-flash-free
-./uarch.py job status narrow
-# returned 后收集，审阅差异；审核通过才冻结。
-./uarch.py job collect narrow
-./uarch.py tree freeze narrow
-./uarch.py project check narrow
-./uarch.py project report --node narrow
+W=workspaces/my-arbiter
+./uarch project create benchmarks/rr_arbiter "$W"
+ua() { ./uarch -C "$W" "$@"; }
+ua project show
+# 在 Workspace 内确认 specs/、contracts/、tests/、policy/ 和入口配置后再冻结。
+ua project init
+ua project check baseline
+ua project report --node baseline
 ```
 
-- 默认存储 `.uarch/tree`，可用全局参数 `--store PATH` 区分批次，HTML 在其父目录。`project --file PATH ...` 和 `job start --file PATH ...` 允许指定其他入口。低层 `tree`、`contract`、`agent run` 等命令仍可独立使用。
-- 每个 `job start` 使用新候选 ID、新进程和仓库外临时目录。只复制 `editable`，不自动复制 contract、测试集、许可证环境或父目录。配置了 `worker_checks` 的层级允许 Worker 自检、修复与重试，主控负责独立复验。只使用受信任的项目配置和经审核的任务。`agent run` 是旧的直接模式，没有这些限制。
-- `starting → running → returned → collected` 表示进程与交付状态，和 `project check` 是否通过、设计师是否晋升分开。`job cancel ID` 请求中止本地独立进程组、拒绝后续收集；不保证远端计费立刻停止。`unknown` 时应核实原会话，不要立即重派。事件与交付摘要保存在节点目录；系统临时目录在收集前不能清理，收集后仍需按站点策略清理。
-- `uarch_agent.py` 中 `BACKENDS` 注册后端。OpenCode 使用 `--standalone`、筛选继承环境和工具权限，收集时按文件清单及摘要检查，拒绝越界、符号链接、冲突或未申报的修改。它不是 OS 安全边界，全局配置与缓存可能仍可见。敏感内容应在独立账号、容器或受控主机处理，不能仅靠此功能送往外部模型。
-- 对每个冻结节点，主控执行受信任的 argv，将 `{work}` 替换为本次快照副本，`{out}` 替换为新的输出目录。命令在入口目录运行，验收失败必须以非零码退出，成功时写 `{out}/result.json` 非空 JSON 对象。HTML 自动读取节点 `check.json` 和 `handoff.json`。结果摘要、contract 或命令不符时不显示旧结果。工程脚本、库和工具版本如影响可比性，应由项目命令记录到结果里。
+输出 `reports/index.html`（VS Code 可预览），运行数据在 `.uarch/tree/<节点>/`。`work/` 为节点编辑区，`snapshot/files/` 为冻结版本。模板中的 `rtl/` 是旧参考实现，不是 Worker 交付。`-C` 下的任务、命令及清单路径相对于 Workspace。自定义 `--store PATH` 必须全程一致，报告写入其父目录 `report.html`。旧根目录实验已清理。
+
+## 已有 RTL 或用例不全
+
+`project show` 依据 Manifest 的 `level` 给出 `entry`，同时列出 `source` 内的 RTL 和 Contract 登记的用例、存在性、未关联测试点。这不是根据文件名猜顶层。已有 RTL 时把入口设为 L2/L3，冻结当前代码，先测原实现，再同层优化。模板已有 `uarch.regression.json`，命令见下方。需要回到架构层时，优先从已有 L1 祖先开新分支；没有祖先则在另一份清单/树里建立推断模型，记录原快照摘要和假设并对拍，不倒置父子关系。这是证据来源而非派生关系：例如 B 树的 L1 模型推断自 A 树的 L2 快照，不能反过来把它当作 A 的历史父节点。当前可在意图/推断点里记录来源和反例，报告只画真实父子边，不自动生成跨树连线。
+
+有 SV 时复用 TB；反馈相关测试应恢复事务驱动逻辑，不能固定输入波形。加密 TB 只使用授权仿真接口。没有用例时先登记 `test_points`，生成并审阅后再登记案例；空用例清单不等于功能通过。`project init` 仍需入口、源码目录、Contract 和项目验收脚本。
+
+## 快速反馈、交付与签核
+
+[离线安装说明](docs/yosys-offline.md)。一次性检查：
+
+```sh
+./uarch eda fast --top rr_arbiter --work "$(mktemp -d)/check" benchmarks/rr_arbiter/rtl/rr_arbiter.sv
+```
+
+项目 Manifest 选择需要快速反馈的层：`"fast_rtl":{"L2":{"top":"router","sources":["router.sv"],"params":{"N":4,"D":4}}}`。源文件是快照内的显式相对路径，参数为整数。可选 `maxima` 在该层限制 `flops`、`generic_cells` 或 `path_depth`，超出时自检直接返回测量值和限制，必须修正才可收集；只对同版本、参数和映射口径使用，不替代商业约束。Yosys `read_verilog -sv` → 扁平化通用综合和 `check -assert` → Verilator lint → 项目功能脚本。先用工具诊断阻止不合法实现；拒绝直接列出的加密文件，不递归解析 include。复杂宏、库和厂商语法请使用可信项目流程。配置过该层就必须有 Worker 自检；结果自动随 `job collect` 返回，`project check` 从冻结副本重跑，不能用 Worker 自述替代。`fast_rtl` 不调用 DC；项目验收脚本是否另跑 DC 由项目控制。逻辑深度不是时序，单元数不是物理面积。旧树不要覆盖绑定，更新模板后创建新基线。
+
+`ua project export NODE [--out NEW_DIR]` 仅导出独立验收通过且证据匹配的冻结候选。默认 `exports/NODE/` 含整个 `source/`、Contract、节点及祖先决策、验证结果和单节点报告，不是晋升或签核。内部路径、源码、推断、报告可能敏感，仅供本地审阅。
+
+## L1 并行探索：一个候选、两个场景
+
+以下示例沿用 `ua`，会调用外部模型，只派发授权任务。每个 ID 只启动一次。Worker 只看到授权文件、任务及指定的自检入口。控制器验收额外跑留出流量，不采信 Worker 自报评分。
+
+```sh
+for n in rotate age weighted; do
+  ua job start "$n" --task "tasks/$n.md" --model opencode/deepseek-v4.1-flash-free
+done
+ua job status age
+# returned 后收集，审阅，再冻结。
+ua job collect age
+ua tree freeze age
+ua project check age
+ua project report --node age
+```
+
+`job cancel ID` 请求中止；状态不明先核对会话。工作目录及工具权限不是 OS 沙箱，不外发受限数据。`editable` 可按层级配置：本例 L1 仅 `policy.py`，L2 仅 `router.sv`。父策略随快照继承，主控在硬化任务中给出经审核的参考行为和接口。L2 独立检查用同一软件策略和固定测试环境逐拍对拍。新版模板的 L2 自检和主控验收都执行快速综合和 lint，商业签核独立运行。
+
+## 节点决定与分层指标
+
+每个节点独立维护 `designer_decisions` 和 `agent_recommendations`，通过 `tree inspect ID` 或 HTML 查看。Contract 写通用约束；某个候选为什么继续或停止，写在节点上。只记录来源和理由，不是身份认证。例：
+
+```sh
+ua tree decide age promote --by agent --reason '建议进一步综合验证'
+# 仅在设计师明确授权后，由主控引用实际原话或记录 ID：
+ua tree decide age promote --by designer --reason "$REASON" --source "$CONFIRMATION"
+```
+
+- 设计师最近一次 `hold` / `prune` 禁止从该节点继续派生，不影响兄弟节点或已启动的任务；`continue` 重新允许同层探索。项目节点跨一层必须有 `promote`（可撤回的探索授权，不是定版）和匹配的独立验收证据，子节点存 `parent_approval`。Agent 建议不能解锁。裸 `tree init` 仅用于非托管的手工实验，不等于项目审批。历史决策不是当前结果的通行证。
+- 草稿没有指标时可省略 `metrics`，目标保留 `intent`、不填 `metric_id`。正式比较前明确测量定义、场景、方向、单位。`levels` 可限制适用层级（如 `["L1","L2"]`），口径改变请另起指标 ID 和修订版，不能改写旧节点。
+- 项目验收输出 `workloads[用例名][场景 ID][指标 ID] = 数值`。对于主动声明适用层级的指标或已返回 `workloads` 的项目，每个返回的用例必须具备本层全部指标。`project check` 在 `measurements` 中仅返回这些指标，不采用 Worker 评分；矩阵等详情仍留在原始 JSON。不使用该协议的旧项目保留原始验收输出。验收脚本负责检查是否漏跑了用例。
+- `tree assess ID --file FILE` 记录高层预估：非空文本 `area`、`timing`、`assumptions`、`recommendation` 和可选 `power`。估计、实测和决策互相独立。
+
+`continue` 可取消继续跨层的授权并允许同层派生。新决定只影响未来派生，保留历史子节点及其授权依据。旧记录的 `trial` 按原证据兼容，新决策只用 `promote` 表示允许进入下一层。
+
+### 什么必须通过，什么只是偏好
+
+- **门禁**：`metrics[]` 中可选 `"gate":{"min":0,"max":40}`，可仅填一侧，含边界。按该指标的 `levels`、`scenario_id` 对每个返回的 workload 校验，缺失、非有限值或越界均失败。当前层有门禁时，已配置的 Worker 自检和独立验收都要写 `{out}/result.json` 的 `workloads`，用同一套规则。门禁会下发给该层 Worker，不要写入私密信息。协议等非数值 `constraints` 仍由项目 checker 实现。
+- **偏好**：`objectives[]` 的 `intent`、`preference`、`priority`、`weight` 等描述取舍，不作为通过条件。例如“优先全局公平”不自动变成“极差必须为零”。
+- **评分**：可选顶层 `scoring` 字符串记录公式、归一化、聚合口径或项目评分脚本引用。只对达标候选用独立测量排序。框架不执行公式、不自动加权、不采用 Worker 自报总分。需要复现评分时把脚本登记在 `verification_files`。
+
+`implementation.L2` 只放可发给 Worker 的行为要求和实现自由度；主控不自动传整份模型。`{contract}` 指向冻结副本，项目检查器定义具体比较方式。仲裁器默认 `comparison: cycle` 比端口行为而非寄存器；若明确允许改变调度，可在新修订中使用 `{"comparison":"outcome","maxima":{"write.destination_gap":1,"read.max_fifo_wait":40}}`（仅格式示例）。`outcome` 不依赖 Python 策略，仍检查握手、停顿、复位、逐源 FIFO 数据与排空，按 RTL 重新驱动、测量。此处 `maxima` 是该基准允许偏离逐拍行为的边界，不能取消通用指标门禁，也不代表逐拍等价或支持任意流水线。不能在失败后自行改成宽松模式。
+
+## 预算与验证依赖
+
+Manifest 可声明 `"budget":{"max_checks":10,"timeout_seconds":900}`。未设的项不限。每次实际自检（包括失败）计一次，余量反馈给 Worker；超额不再执行，但仍可提交最后通过的同一份文件。`job status` 显示 `checks_used` 和预算。整个本地模型进程超时为 `timed_out`，不收集；不保证远端同步停止。主控独立验收不占用该预算。
+
+`verification_files` 列出相对项目根的验证脚本、测试平台等文件。`project init` 记录内容摘要；派发、自检、收集、验收、报告和晋升时核对。例：只改 FIFO 等待时间计算脚本，尽管策略与流量完全没变，指标也可能变。检测到改动时恢复原文件或创建新基线。这里检测变化而非备份文件；未登记的依赖、工具版本和工艺库仍需工程侧管理。
 
 ## 同层自检与独立验收
 
-Manifest 由主控读取。`worker_checks` 按层级提供可信命令数组，Worker 只看到任务、层级、可改文件、当前环境标识和固定的 `./uarch-check`，不会收到整份 Manifest。启用该能力的示例是 L2/L3 的三组仿真回归，省略综合。没有配置对应层级时不开放 Shell。需要允许 Worker 了解的功能、测试点和设计意图由主控明确写入任务。
+Manifest 由主控读取。`worker_checks` 按层级提供可信命令数组，Worker 只看到任务、层级、可改文件、当前环境标识和固定的 `./uarch-check`，不会收到整份 Manifest。`uarch.regression.json` 的 Worker 使用快速综合、lint 和三组仿真，不运行商业综合。没有配置对应层级时不开放 Shell。需要允许 Worker 了解的功能、测试点和设计意图由主控明确写入任务。
 
-- 对同一父快照和目标层级，首个任务绑定检查命令、项目根、Contract 摘要及当前层的环境引用。切换检查口径需另起基线。每次自检创建独立目录，把 `editable` 叠加到父节点输入上；`{work}`、`{out}`、`{env}` 分别指向输入副本、输出目录、校验过摘要的环境资产清单。Worker 检查脚本应读取该清单（若有），成功返回 0，失败返回非零并打印可公开的简短诊断。当前命令和环境引用被固定，外部脚本、依赖和工具版本不会自动冻结。
-- OpenCode V2 使用项目级 `opencode.json` 规则，默认拒绝、显式允许读写任务文件和精确的 `./uarch-check` 调用。Worker 自检有 120 秒单次限制，返回日志尾部；检查脚本会执行待测代码，工具权限不是系统沙箱。不要把秘密写入日志或将留出用例作为自检脚本。每次尝试的证据保存在节点的 `preflight-*/evidence.json`。若最后一次失败或提交文件发生变化，`job collect` 会拒绝导入。`project check` 仍在冻结后独立运行。
+- 对同一父快照和目标层级，首个任务绑定检查命令、项目根、Contract 摘要及当前层的环境引用。切换检查口径需另起基线。每次自检创建独立目录，把 `editable` 叠加到父节点输入上；`{work}`、`{out}`、`{env}` 分别指向输入副本、输出目录、校验过摘要的环境资产清单。Worker 检查脚本应读取该清单（若有），成功返回 0，失败返回非零并打印可公开的简短诊断。验证脚本需显式登记。
+- OpenCode V2 使用项目级 `opencode.json` 规则，默认拒绝、显式允许读写任务文件和精确的 `./uarch-check` 调用。自检中的功能脚本和 Yosys 各限 120 秒，lint 限 60 秒，返回日志尾部；检查脚本会执行待测代码，工具权限不是系统沙箱。不要把秘密写入日志或将留出用例作为自检脚本。每次尝试的证据保存在节点的 `preflight-*/evidence.json`。若最后一次失败或提交文件发生变化，`job collect` 会拒绝导入。`project check` 仍在冻结后独立运行。
 - 异步入口 `job start` 派生候选并启动后台 Python runner，随后返回。runner 等待 OpenCode 并写入 job 状态，不会自动唤醒主 Agent。旧的 `agent run` 仍会阻塞，也不应用这些任务权限。
 - `topology extract` 使用 Slang 保留层次，报告可按实例展开局部图和连接表。按各自模块作用域解释 bit ID；已扁平化或未提供内部实现的模块不能还原内部层次。
 
@@ -43,106 +101,59 @@ Manifest 由主控读取。`worker_checks` 按层级提供可信命令数组，W
 
 ```sh
 export UARCH_EDA_CONFIG=/absolute/path/to/site.json
-./uarch.py eda flow dc --source path/to/rtl --work .uarch/dc-01 --script /absolute/path/to/existing.tcl --dry-run
-./uarch.py eda flow vcs --source path/to/rtl --work .uarch/vcs-01 --dry-run
+./uarch eda doctor
+./uarch eda flow spyglass --source path/to/rtl --work .uarch/lint-01 --dry-run
+./uarch eda flow uvs --source path/to/rtl --work .uarch/uvs-01 --dry-run
+./uarch eda flow dc --source path/to/rtl --work .uarch/dc-01 --script /absolute/path/to/existing.tcl --dry-run
+./uarch eda flow vcs --source path/to/rtl --work .uarch/vcs-01 --dry-run
 ```
 
-去掉 `--dry-run` 才真正执行。DC 直接调用 `dc_shell -f`；其它站点脚本可用 `flows` 指定 argv，示例见 [eda.example.json](eda.example.json)。两者都在新的工作目录运行，接收 `UARCH_SOURCE` 和 `UARCH_OUTPUT` 绝对路径。`executed` 仅代表命令正常退出。需要同一份脚本参与 `project check` 时，直接用项目命令调用现有流程并输出 `result.json`，不需要由框架生成工艺 Tcl。
+去掉 `--dry-run` 才真正执行。DC 直接调用 `dc_shell -f`；其它站点脚本可用 `flows` 指定 argv，示例见 [eda.example.json](engine/eda.example.json)。命令在新工作目录运行，接收 `UARCH_SOURCE` 和 `UARCH_OUTPUT` 绝对路径（分别对应 `{work}` 和 `{out}`）。SpyGlass 的规则集、waiver、严重级别阈值由站点 wrapper 负责；违规时必须返回非零。UVS 整套工程脚本使用 `flows.uvs`，与下文单独编译仿真的 `tools.uvs` 不同。`executed` 仅代表命令正常退出。需要同一份脚本参与 `project check` 时，直接用项目命令调用现有流程并输出 `result.json`，不需要由框架生成工艺 Tcl。
 
-## 查看 HTML 报告
-
-本地示例生成在 `.uarch/report.html`。可以从 VS Code 文件树打开，用 HTML 预览扩展查看，或者在浏览器打开。报告包括 contract、搜索树、当前节点的顶层拓扑、对象注释和可选的 benchmark 结果。报告是单个 HTML 文件。系统有 Graphviz `dot` 时，生成器嵌入 SVG。表格和注释可独立查看。
-
-有节点记录后，在流程末尾调用一行。`--store` 默认为 `.uarch/tree`，`--output` 默认为 `.uarch/report.html`。
+## 验证与回归
 
 ```sh
-python3 render_report.py --node candidate
+PYTHONPATH=engine python3 -B -m unittest discover -s tests -v
+ua cases inspect contracts/rr_arbiter.tests.json --root .
+# 已有 RTL 的独立回归用另一份树，避免与策略试验混用。
+ua --store .uarch/regression/tree project --file uarch.regression.json init
+ua --store .uarch/regression/tree project --file uarch.regression.json check baseline
 ```
 
-本地示例树使用 `.uarch/demo-tree`。在新的工作区，可用以下命令创建一个带注释的最小示例并生成报告。
+回归不需要历史实验或云模型。硬件部分需要 Icarus、Verilator 和带 Slang 的 Yosys。Graphviz 可生成嵌入报告的 SVG。详见[实验口径](benchmarks/rr_arbiter/specs/arbiter_performance.md)、[实施计划](docs/POC_PLAN.md)。
 
 ```sh
-./uarch.py --store .uarch/demo-tree tree init scan --level L2 --source benchmarks/rr_arbiter/rtl --contract contracts/rr_arbiter.proposal.json
-./uarch.py --store .uarch/demo-tree tree freeze scan
-./uarch.py --store .uarch/demo-tree tree fork candidate --parent scan --level L3
-./uarch.py --store .uarch/demo-tree topology extract candidate --top rr_arbiter rr_arbiter.sv
-./uarch.py --store .uarch/demo-tree topology annotate candidate net:rr_arbiter/start_q '下一次搜索的起点'
-python3 render_report.py --store .uarch/demo-tree --node candidate
+ua cases monitor tests/cases/ports.json --output monitor.svh
+# 在接口可见的授权仿真作用域包含 monitor.svh，运行后转换：
+ua cases import tests/cases/ports.json uarch.csv --output imported.jsonl
+(cd "$W" && python3 -m tests.replay imported.jsonl --ports 3 --width 8)
 ```
 
-跑完 benchmark 后，可以在渲染命令中加上 `--benchmark .uarch/rr_arbiter/result.json`。
-
-## 重跑仲裁器
-
-需要 Python、Verilator 和 Yosys。仿真、综合日志和 `result.json` 默认写到 `.uarch/rr_arbiter/`，可用 `--output` 指定其它目录。
-
-```sh
-python3 -m benchmarks.rr_arbiter.scenario contracts/rr_arbiter.proposal.json
-python3 -m benchmarks.rr_arbiter.run --seed 42
-```
-
-第一个命令执行 contract 草稿中的公平性测量。第二个命令分别对扫描式和分段优先式 RTL 做逐拍回归，并验证关闭停顿锁定后会出现预期分歧。综合代理指标按 `N=8, DATA_W=32` 同配置生成。
-
-## 测试 OpenCode 连接
-
-```sh
-./uarch.py agent run --node candidate --task /path/to/task.md --model opencode/deepseek-v4.1-flash-free
-```
-
-2026 年 12 月 13 日已通过这个免费模型的真实会话测试。CLI 收到会话 ID，模型返回 `UARCH_SMOKE_OK`。模型的可用性以本机 `opencode models` 为准。可加 `--timeout 160 --event-log /path/to/new-events.jsonl`，让 CLI 在运行中保存事件并在超时后返回已有会话信息。拓扑提取另需支持 `read_slang` 的 Yosys。
-
-## 测试资产与软件优先演练
-
-```sh
-./uarch.py cases inspect contracts/rr_arbiter.tests.json --root .
-python3 -m benchmarks.rr_arbiter.software_first
-```
-
-`test_points` 记录设计师的 `id`、`requirement`；`test_cases` 记录 `id`、`kind`、`path` 和关联的 `points`。两者均可省略或留空。既有资产由设计师或主 Agent 登记，路径按 `--root` 解析；没有用例时先写测试点，主 Agent 可用普通 `agent run` 任务生成用例并登记。`unlinked_points` 指未关联到现存资产的要求，文件存在不代表覆盖。节点复制 contract，但外部路径仍按原项目根目录解析。
-
-演练在独立 `.uarch/software-first-*` 目录创建 L0、两个 L1 和一个 L2。固定优先级是轮转规格的反例。只有通过手写预期的轮转分支进入 RTL，复用已有实现。案例使用 N=3、DATA_W=8。输出的 `report.html` 展示测试点和树；`tree/rtl/work/imported.jsonl` 可反复软件回放。
-
-```sh
-./uarch.py cases monitor benchmarks/rr_arbiter/cases/ports.json --output monitor.svh
-# 将 monitor.svh 包含到有权访问端口的仿真 scope，运行原有 testbench 后：
-./uarch.py cases import benchmarks/rr_arbiter/cases/ports.json uarch.csv --output imported.jsonl
-python3 -m benchmarks.rr_arbiter.replay imported.jsonl --ports 3 --width 8
-```
-
-端口映射与 DUT 解耦。单时钟上升沿 active 区采样，输入需提前稳定，观察的是 NBA 更新前的值；同沿 blocking 驱动需要在项目端适配。CSV 按映射顺序以十六进制存储，遇到 X/Z 报错。JSONL 中 `observed` 是原运行观测，`expected` 才是指定预期。加密 SV 需在有授权的仿真器中运行并可观察接口，不直接解析密文。逐拍输入回放限相同握手语义；跨策略改变 ready 或响应时序时，应由独立事务源重驱，不能机械复用原始逐拍输入。
-
-## 分场景性能与候选预估
-
-```sh
-python3 -m benchmarks.rr_arbiter.performance
-python3 -m unittest discover -s tests
-```
-
-从项目根运行，需 Icarus Verilog、vvp 和带 Slang 插件的 Yosys。输出目录 `.uarch/performance-*/` 下的 `report.html` 汇总各场景和预估，`result.json` 保留原始矩阵、延迟以及快照和环境摘要。[实验口径](specs/arbiter_performance.md) · [Contract](contracts/arbiter.performance.json)。本实验没有执行综合，不自动晋升候选。
+单时钟上升沿采样；CSV 遇 X/Z 报错。`observed` 是实测而非规格。握手时序变化时应由事务源重新驱动，不能机械重放旧输入。
 
 ## 给 Agent 的入口
 
-主 Agent 可以读取 [.agents/skills/uarch/SKILL.md](.agents/skills/uarch/SKILL.md)，或把该短文作为项目说明。只需给出项目根目录、contract、现有节点（如有）、设计意图和项目验证命令。子会话不需要安装 Skill。`agent run --node ID --task TASK --submit` 把节点上下文和交付格式放进任务，配合 `--event-log NEW_FILE` 可以避免把所有事件带回主 Agent。`submission.json` 有 `summary`、`assumptions` 和相对文件路径数组 `artifacts`。`agent collect --node ID` 仅校验已有交付和计算摘要，不运行模型，不接受 worker 自报分数作为验收。若调用端超时，在原会话工作目录运行 `./uarch.py agent status SESSION_ID --cwd WORKSPACE`。`idle/succeeded` 是后端会话状态，不是功能验收；状态不明时不要盲目重派。独立工作区不等于 OS 沙箱；不要把不允许外发的文件交给云端模型。
+主控只需[短 Skill](.agents/skills/uarch/SKILL.md)、入口路径、设计意图和现有节点。Worker 不需要 Skill，任务中会自动提供文件范围、检查入口和交付格式。`submission.json` 包含 `summary`、`assumptions` 和相对路径数组 `artifacts`。`agent run/collect` 只保留 `--cwd` 独立任务模式，节点统一改用 `job start/collect`。`agent status` 可核实历史会话。
 
 ## 明文翻译与黑盒环境测试
 
-1. `python3 -m benchmarks.env_probe.check` 在 `.uarch` 下创建新目录，打印其路径。用 Icarus 仿真明文 SV，再用 Verilator `--protect-lib` 构建 DPI 库、包装模块和独立仿真程序；先逐拍对比两条采集路径。它不是 IEEE 1735 解密或验证。需要授权的商业仿真器、真实加密样本和可见边界才能验收后者。
+1. `PYTHONPATH=engine python3 -m benchmarks.env_probe.check` 在 `.uarch` 下创建新目录，打印其路径。用 Icarus 仿真明文 SV，再用 Verilator `--protect-lib` 构建 DPI 库、包装模块和独立仿真程序；先逐拍对比两条采集路径。它不是 IEEE 1735 解密或验证。需要授权的商业仿真器、真实加密样本和可见边界才能验收后者。
 2. 用上一步路径设置 `RUN`。下列循环会真正调用两个 OpenCode 会话。实验只使用本地生成的小型样本。`translate` 获得源码，`infer` 的工作目录只有训练采样。工作目录分离是输入约定，不是强隔离。
 
 ```sh
 for task in translate infer; do
-  ./uarch.py agent run --cwd "$RUN/$task" --task "$RUN/$task.md" --submit --model opencode/deepseek-v4.1-flash-free --timeout 150 --event-log "$RUN/$task.jsonl"
+  ./uarch agent run --cwd "$RUN/$task" --task "$RUN/$task.md" --submit --model opencode/deepseek-v4.1-flash-free --timeout 150 --event-log "$RUN/$task.jsonl"
 done
 ```
 
-3. 审阅两个 `model.py` 后运行 `python3 -m benchmarks.env_probe.check --check "$RUN"`。检查器将执行提交的代码。不能信任的提交需额外沙箱。`scores.json` 同时记录逐位失配和 valid/有效负载失配。任何逐位失配返回 1，不能用协议级匹配掩盖原始偏差。留出数据含中途复位和随机反压；再次给 worker 提供反例后需另换留出集。
+3. 审阅两个 `model.py` 后运行 `PYTHONPATH=engine python3 -m benchmarks.env_probe.check --check "$RUN"`。检查器将执行提交的代码。不能信任的提交需额外沙箱。`scores.json` 同时记录逐位失配和 valid/有效负载失配。任何逐位失配返回 1，不能用协议级匹配掩盖原始偏差。留出数据含中途复位和随机反压；再次给 worker 提供反例后需另换留出集。
 
 ## EDA 接口
 
-单一调用边界在 `uarch_eda.py`。默认为 Verilator 批量仿真、Icarus 交互仿真、Yosys 综合和 Slang 拓扑分析。`benchmarks.env_probe` 专门用固定的开源工具对照两条采样路径。`./uarch.py eda doctor` 只检查命令位置，不验证许可证。把 `eda.example.json` 复制到本地受信任的配置目录，设置 `UARCH_EDA_CONFIG` 指向其绝对路径；`tools` 字段可以替换为站点包装脚本路径。运行仍需在配置了许可证和运行环境的主机上进行。
+单一调用边界在 `uarch_eda.py`。默认为 Verilator 批量仿真、Icarus 交互仿真、Yosys 综合和 Slang 拓扑分析。`benchmarks.env_probe` 专门用固定的开源工具对照两条采样路径。`./uarch eda doctor` 列出默认后端、缺失依赖 `missing_for_backends`、`fast_rtl`、Slang 加载结果和独立的 `flows` 状态。它试加载 Yosys Slang 插件；商业流程只检查 argv 首个可执行文件及 DC Tcl 可读性，不运行商业工具，不检查脚本内部依赖或许可证。未选用的商业流程缺失不阻止开源检查。把 `eda.example.json` 复制到本地受信任的配置目录，设置 `UARCH_EDA_CONFIG` 指向其绝对路径；`tools` 字段可以替换为站点包装脚本路径。运行仍需在配置了许可证和运行环境的主机上进行。
 
 ```sh
-./uarch.py eda simulate --backend vcs --top tb --work .uarch/vcs-test --dry-run /path/to/IP.vp /path/to/tb.sv
+./uarch eda simulate --backend vcs --top tb --work .uarch/vcs-test --dry-run /path/to/IP.vp /path/to/tb.sv
 ```
 
 去掉 `--dry-run` 后使用新工作目录，先编译再运行，保存 `build.log`、`sim.log`，`executed` 仅代表进程正常退出。用项目自己的 checker 验收功能。直接列出的源文件若含 VCS `protected128` 或 `pragma protect begin_protected` 标记，当前策略只允许显式选择 VCS，保留原始文件；标记检查不是密码学鉴定，也不解析 `include`、嵌套 filelist 或宏。只对明文 wrapper 生成拓扑。受保护 IP、仿真日志及内部路径不要发送给外部模型。

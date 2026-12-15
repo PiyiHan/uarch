@@ -1,13 +1,13 @@
 import json
 from pathlib import Path
 import unittest
-from benchmarks.rr_arbiter.performance import allocate, simulate, FixedPriority, RoundRobinArbiter
+from benchmarks.rr_arbiter.tests.performance import allocate, simulate, FixedPriority, RoundRobinArbiter
 from uarch import validate
 
 
 class PerformanceTests(unittest.TestCase):
     def setUp(self):
-        self.cfg = json.loads(Path('benchmarks/rr_arbiter/cases/performance.json').read_text())
+        self.cfg = json.loads(Path('benchmarks/rr_arbiter/tests/cases/performance.json').read_text())
 
     def test_fairness(self):
         a, b = [allocate(self.cfg, kind) for kind in ('global', 'matrix')]
@@ -29,7 +29,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(metrics['total_latency'], 2)
 
     def test_one_candidate_both_scenarios(self):
-        from benchmarks.rr_arbiter.performance import Router, evaluate
+        from benchmarks.rr_arbiter.tests.performance import Router, evaluate
         cfg = {'write': self.cfg, 'read': self.cfg}
         design = Router(self.cfg, 'pointer', 'rotate')
         metrics, traces = evaluate(cfg, design.step)
@@ -39,7 +39,7 @@ class PerformanceTests(unittest.TestCase):
         self.assertEqual(metrics['write']['worst_source_gap'], 0)
 
     def test_binding(self):
-        contract = json.loads(Path('contracts/arbiter.performance.json').read_text())
+        contract = json.loads(Path('benchmarks/rr_arbiter/contracts/arbiter.performance.json').read_text())
         validate(contract)
         contract['environments'].append(dict(contract['environments'][0],id='duplicate'))
         with self.assertRaises(ValueError):

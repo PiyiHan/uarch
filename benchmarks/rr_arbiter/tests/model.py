@@ -68,3 +68,8 @@ class RoundRobinArbiter:
             out_data=in_data[winner],
             out_idx=winner,
         )
+
+
+class FixedPriority(RoundRobinArbiter):
+    def select(self, valid):
+        return (valid & -valid).bit_length()-1 if valid else None

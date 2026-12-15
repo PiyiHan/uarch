@@ -11,7 +11,7 @@ import subprocess
 
 from uarch import read_contract, validate
 from uarch_topology import freshness, notes_for
-from uarch_tree import load_node, node_path
+from uarch_tree import LEVELS, checked_result, digest, digest_map, load, load_node, node_path
 
 
 STYLE = """
@@ -45,7 +45,9 @@ def table(headers, rows):
 def diagram(nodes, edges, direction):
     if not nodes or not shutil.which("dot"):
         return ""
-    quote = lambda value: json.dumps(value, ensure_ascii=False)
+    def quote(value):
+        return json.dumps(value, ensure_ascii=False)
+
     ids = {key: f"n{index}" for index, key in enumerate(nodes)}
     statements = [f"digraph {{ rankdir={direction}; bgcolor=transparent; splines=polyline;",
                   'node [shape=box, style="rounded,filled", fillcolor="#edf5f6", color="#638694", fontname="Helvetica"];',
@@ -67,25 +69,27 @@ def contract_view(path):
         return '<p class="sub">暂无 contract。使用 --contract 指定文件。</p>'
     contract, _ = read_contract(path)
     report = validate(contract)
-    metrics = {item["id"]: item for item in contract["metrics"]}
+    metrics = {item["id"]: item for item in contract.get("metrics", [])}
     status = "可比较" if report["ready_for_comparison"] else "待确认"
     rows = []
     for item in contract["objectives"]:
         metric = metrics.get(item.get("metric_id"), {})
-        rows.append((escape(item["intent"]), code(metric.get("id", "—")),
+        options = {k:v for k,v in item.items() if k not in ('intent','metric_id','id')}
+        rows.append((escape(item["intent"]), code(metric.get("id", "—")), code(json.dumps(options,ensure_ascii=False) if options else '—'),
                      escape(" · ".join(metric[k] for k in ("unit", "direction") if k in metric) or "—")))
     questions = "".join(f'<li>{escape(str(item.get("question", item["id"])))}</li>'
                         for item in contract["open_questions"])
     if questions:
         questions = f'<h3>待澄清问题</h3><ul>{questions}</ul>'
     questions += '<h3>测试点 · 关联用例（非覆盖率）</h3>' + table(('测试点', '验收要求', '用例'), [(code(point['id']), escape(point['requirement']), ', '.join(code(case['id']) for case in contract.get('test_cases', []) if point['id'] in case.get('points', [])) or '待补充') for point in contract.get('test_points', [])])
+    scoring = escape(contract.get("scoring", "未指定"))
     raw = escape(json.dumps(contract, ensure_ascii=False, indent=2))
     return (f'<p>{code(contract["design"])} · 修订 {contract["revision"]} · '
             f'{code(contract["status"])} · {status}</p><p class="sub">规格 {code(contract["spec_ref"])}</p>'
-            + table(("优化方向", "指标", "单位与方向"), rows)
-            + '<h3>评估指标</h3>'
-            + table(("指标", "场景", "测量口径"), [(code(item["id"]), code(item["scenario_id"]),
-                     escape(str(item.get("definition", "—")))) for item in contract["metrics"]])
+            + table(("优化方向", "指标", "软偏好 / 权重", "单位与方向"), rows)
+            + f'<p>评分规则（仅记录，不执行）：{scoring}</p><h3>评估指标</h3>'
+            + table(("指标", "场景", "层级", "数值门禁", "测量口径"), [(code(item["id"]), code(item["scenario_id"]), code(", ".join(item.get("levels", ["全部"]))),
+                     code(json.dumps(item["gate"]) if "gate" in item else "—"), escape(str(item.get("definition", "—")))) for item in contract.get("metrics", [])])
             + '<h3>硬性约束</h3>'
             + table(("约束", "来源"), [(code(item["id"]), escape(str(item.get("spec_section", "—"))))
                                       for item in contract["constraints"]]) + questions
@@ -96,13 +100,20 @@ def tree_view(records, selected):
     nodes = {name: f'{name}\n{record["level"]}' for name, record in records.items()}
     edges = [(record["parent"], name, "") for name, record in records.items() if record["parent"] in nodes]
     rows = []
+    def history(record, key):
+        entries = record.get(key, [])
+        return '<br>'.join(code(item['action']) + ' ' + escape(item['reason']) +
+                          (' · ' + escape(item['source']) if item.get('source') else '')
+                          for item in reversed(entries)) or '—'
     for name, record in records.items():
+        if record.get('designer_decisions'):
+            nodes[name] += '\nDesigner: ' + record['designer_decisions'][-1]['action']
         snapshot = record["snapshot"]
         state = f'冻结 · {snapshot["sha256"][:10]}' if snapshot else "工作中"
         label = f'{code(name)} <span class="badge">当前</span>' if name == selected else code(name)
         rows.append((label, code(record["level"]), code(record["parent"] or "—"),
-                     escape(record["intent"] or "—"), code(state)))
-    return diagram(nodes, edges, "TB") + table(("节点", "层级", "父节点", "设计意图", "快照"), rows)
+                     escape(record["intent"] or "—"), code(state),history(record,"designer_decisions"),history(record,"agent_recommendations")))
+    return diagram(nodes, edges, "TB") + table(("节点", "层级", "父节点", "设计意图", "快照", "设计师决定（最新在前）", "Agent 建议"), rows)
 
 
 def scope_view(objects):
@@ -139,8 +150,10 @@ def scope_view(objects):
                 if source[0] != target[0]:
                     connections[source, target].add(bit)
     edges, connection_rows = [], []
+    def endpoint(value):
+        return code(f"{value[0]} · {value[1]}")
+
     for (source, target), bits in sorted(connections.items()):
-        endpoint = lambda value: code(f"{value[0]} · {value[1]}")
         label = f'{source[1]} → {target[1]} · {len(bits)}b'
         edges.append((source[0], target[0], label))
         connection_rows.append((endpoint(source), endpoint(target), str(len(bits))))
@@ -218,89 +231,23 @@ def topology_view(store, node):
 
 
 
-def benchmark_view(path):
-    report = json.loads(path.read_text(encoding="utf-8"))
-    cases = [(str(case["ports"]), str(case["data_width"]), str(case["cycles"]))
-             for case in report["regression"]]
-    fault = report["fault_candidate"]
-    if any(v.get('backend') == 'dc' for v in report['synthesis'].values()):
-        return (table(('端口数','数据位宽','回归周期数'), cases) + '<h3>DC 项目脚本输出</h3>'
-                + table(('实现','测量结果'), [(code(name),code(json.dumps(value,ensure_ascii=False)))
-                       for name,value in report['synthesis'].items()]))
-    metrics = [(code(name), str(result["generic_cells"]), str(result["flops"]), str(result["path_depth"]))
-               for name, result in report["synthesis"].items()]
-    return (f'<p>扫描版与分段优先版均通过逐拍回归。种子 {code(report["seed"])}</p>'
-            + table(("端口数", "数据位宽", "回归周期数"), cases)
-            + f'<p>故障候选 {code(fault["name"])} 首次分歧在周期 {code(fault["first_mismatch_cycle"])}</p>'
-            + '<h3>Yosys 通用综合指标 · N=8 / DATA_W=32</h3>'
-            + table(("实现", "单元数", "触发器数", "最长拓扑路径深度"), metrics))
-
-
-def candidate_view(entries):
+def assessment_view(store, records):
     rows = []
-    for name, path in entries:
-        result = json.loads(Path(path).read_text(encoding="utf-8"))
-        metrics = result["synthesis"]["scan"]
-        if metrics.get('backend') == 'dc':
-            raise ValueError('candidate chart requires Yosys generic metrics; use --benchmark for DC')
-        rows.append((name, metrics["generic_cells"], metrics["flops"], metrics["path_depth"]))
-    maximum_cells = max(row[1] for row in rows)
-    maximum_depth = max(row[3] for row in rows)
-    return table(("节点", "通用单元数", "触发器", "逻辑路径深度"), [
-        (code(name), f'<meter min="0" max="{maximum_cells}" value="{cells}"></meter> {cells}',
-         str(flops), f'<meter min="0" max="{maximum_depth}" value="{depth}"></meter> {depth}')
-        for name, cells, flops, depth in rows
-    ]) + '<p class="sub">各节点均通过同一套有限逐拍回归。综合配置为 N=8、DATA_W=32。条形按各指标分别缩放。</p>'
-
-
-def exploration_view(store, records, contract):
-    groups = defaultdict(list)
-    estimates = []
-    for node, record in records.items():
-        directory = node_path(store, node)
-        snapshot = (record.get('snapshot') or {}).get('sha256')
-        for file in ('metrics.json', 'assessment.json'):
-            path = directory / file
-            if not path.is_file():
-                continue
-            item = json.loads(path.read_text())
-            if not snapshot or item.get('snapshot') != snapshot:
-                raise ValueError(f'{node}: stale {file}')
-            if file == 'assessment.json':
-                estimates.append((code(node), *(escape(str(item[k])) for k in
-                                 ('area', 'timing', 'assumptions', 'recommendation'))))
-            else:
-                scenarios = item.get('scenarios')
-                if scenarios is None:  # pre-v2, one scenario per result file
-                    scenarios = {item['scenario']: item}
-                for scenario, sample in scenarios.items():
-                    env = sample['environment']
-                    if env not in record['environments'] or env['scenario_id'] != scenario:
-                        raise ValueError(f'{node}: mismatched environment')
-                    groups[scenario, env['sha256']].append((node, env, sample['metrics']))
-    content = ''
-    for (scenario, digest), rows in groups.items():
-        fields = [m for m in contract.get('metrics', []) if m['scenario_id'] == scenario]
-        content += f'<h3>{code(scenario)} · 输入配置 {code(digest[:12])}</h3>'
-        content += table(['指标', *[f"{name} · {env['level']}" for name, env, _ in rows]],
-                         [(escape(str(field.get('definition', field['id']))),
-                           *[code(metrics.get(field['id'], '—')) for _, _, metrics in rows]) for field in fields])
-        for name, env, metrics in rows:
-            matrix = metrics.get('allocation_matrix')
-            if matrix:
-                content += f'<h3>{code(name)} · 源到目的端分配次数</h3>'
-                content += table(['源', *[f'D{j}' for j in range(len(matrix[0]))]],
-                                 [(f'S{i}', *map(code, values)) for i, values in enumerate(matrix)])
-    if estimates:
-        content += '<h3>硬件可行性预估 · 非综合结果</h3>' + table(
-            ['候选', '存储成本', '时序风险', '估计前提', '建议'], estimates)
-    return content
+    for name, record in records.items():
+        path = node_path(store, name) / 'assessment.json'
+        if path.is_file():
+            item = load(path)
+            if not record['snapshot'] or item.get('snapshot') != record['snapshot']['sha256']:
+                raise ValueError(f'{name}: stale assessment')
+            rows.append((code(name), *(escape(str(item.get(k, '—'))) for k in
+                         ('area', 'timing', 'power', 'assumptions', 'recommendation'))))
+    return table(['节点', '面积', '时序', '功耗', '前提', '建议'], rows) if rows else ''
 
 
 def project_view(store, records, project, contract):
-    from uarch_project import digest, load
     cfg = load(project)
-    rows, details = [], []
+    groups = defaultdict(dict)
+    rows, details, synthesis = [], [], []
     for node, record in records.items():
         directory = store/node
         job = load(directory/'job.json') if (directory/'job.json').is_file() else {}
@@ -308,15 +255,28 @@ def project_view(store, records, project, contract):
         check = load(directory/'check.json') if (directory/'check.json').is_file() else {}
         outcome = check.get('status','未运行')
         snapshot = (record.get('snapshot') or {}).get('sha256')
+        if outcome == 'failed' and check.get('error'):
+            details.append('<details><summary>' + code(node) + ' · 验收失败</summary><pre>' + escape(check['error']) + '</pre></details>')
         if outcome == 'passed':
-            result = Path(check['result'])
-            if (not snapshot or snapshot != check['snapshot'] or check['contract'] != digest(contract)
-                    or check['command'] != cfg['check'] or not result.is_file()
-                    or not result.resolve().is_relative_to(directory) or digest(result) != check['sha256']):
+            try:
+                result = checked_result(directory, record, check)
+                if (check['contract'] != digest(contract) or check['command'] != cfg['check']
+                        or set(cfg.get('verification_files',[])) != set(record.get('verification_files',{}))):
+                    raise ValueError('project settings changed')
+            except (OSError,ValueError):
                 outcome = '记录失配'
             else:
+                if 'fast_rtl' in check:
+                    fast = check['fast_rtl']
+                    synthesis.append((code(node), *(code(fast[k]) for k in ('top','params','lint','generic_cells','flops','path_depth','yosys_version'))))
+                data = load(result)
+                workloads = data.get('workloads')
+                if (isinstance(workloads, dict) and workloads
+                        and all(isinstance(item, dict) and all(isinstance(v, dict) for v in item.values())
+                                for item in workloads.values())):
+                    groups[record['level'], digest_map(check.get('environments',[])), tuple(sorted(workloads))][node] = workloads
                 details.append('<details><summary>' + code(node) + ' · 独立检查结果</summary><pre>'
-                               + escape(json.dumps(load(result),ensure_ascii=False,indent=2)) + '</pre></details>')
+                               + escape(json.dumps(data,ensure_ascii=False,indent=2)) + '</pre></details>')
         attempts = sorted(directory.glob('preflight-*/evidence.json'), key=lambda f:f.stat().st_mtime_ns)
         if attempts:
             entries = [load(file) for file in attempts]
@@ -327,10 +287,42 @@ def project_view(store, records, project, contract):
                            + table(['轮次','状态','记录','文件摘要'],history) + '</details>')
         if (directory/'handoff.json').is_file():
             handoff = load(directory/'handoff.json')
-            details.append('<details><summary>' + code(node) + ' · Worker 说明与假设</summary><pre>'
+            details.append('<details><summary>' + code(node) + ' · Worker 自述（非验收结论）</summary><pre>'
                            + escape(json.dumps(handoff,ensure_ascii=False,indent=2)) + '</pre></details>')
-        rows.append((code(node),code((snapshot or '—')[:12]),code(state),code(outcome)))
-    return table(['节点','冻结快照','任务','独立检查'],rows) + ''.join(details)
+        budget = job.get('budget',{})
+        used = f"{len(attempts)} / {budget.get('max_checks', '∞')}" if job else '—'
+        rows.append((code(node),code((snapshot or '—')[:12]),code(state),code(used),code(outcome)))
+    summary = table(['节点','冻结快照','任务','自检 / 上限','独立检查'],rows)
+    if synthesis:
+        summary += '<h3>快速综合 · 通用映射，非签核</h3>' + table(['节点','顶层','参数','Lint','单元','触发器','逻辑深度','版本'], synthesis)
+    summary += workload_view(groups, load(contract).get('metrics', []))
+    return summary + ''.join(details)
+
+
+def workload_view(groups, fields):
+    """Only compare independently checked results with the same environment and case IDs."""
+    summary = ''
+    for (level, env, keys), candidates in groups.items():
+        primary = 'public' if 'public' in keys else keys[0]
+        holdout = [key for key in keys if key != primary]
+        summary += f'<h3>{code(level)} · 环境组 {code(env[:12])} · {code(primary)} / 其余 {len(holdout)} 组最坏值</h3>'
+        summary += '<p class="sub">按指标分别取最坏值，不代表同一组流量。检查通过不代表优化目标达标。</p>'
+        metrics = []
+        for field in fields:
+            if level not in field.get("levels", LEVELS):
+                continue
+            scenario, name = field['scenario_id'], field['id']
+            worst = max if field['direction'] == 'minimize' else min
+            row = [code(scenario), code(name), code(field['unit'])]
+            for workloads in candidates.values():
+                samples = [workloads[k].get(scenario, {}).get(name) for k in [primary, *holdout]]
+                if not all(type(v) in (int, float) for v in samples):
+                    row.append('—')
+                else:
+                    row.append(code(f'{samples[0]} / {worst(samples[1:], default="—")}'))
+            metrics.append(row)
+        summary += table(['场景','指标','单位', *candidates], metrics)
+    return summary
 
 
 def main():
@@ -338,9 +330,8 @@ def main():
     parser.add_argument("--project", type=Path)
     parser.add_argument("--store", type=Path, default=Path(".uarch/tree"))
     parser.add_argument("--node")
+    parser.add_argument("--only-node", action="store_true")
     parser.add_argument("--contract", type=Path)
-    parser.add_argument("--benchmark", type=Path)
-    parser.add_argument("--candidate", nargs=2, action="append", metavar=("NAME", "RESULT_JSON"))
     parser.add_argument("--output", type=Path, default=Path(".uarch/report.html"))
     args = parser.parse_args()
     store = args.store.resolve()
@@ -350,6 +341,8 @@ def main():
             if path.parent.name.startswith("."):
                 continue
             name = path.parent.name
+            if args.only_node and name != args.node:
+                continue
             record = load_node(store, name)
             manifest = path.parent / "snapshot" / "manifest.json"
             record["snapshot"] = json.loads(manifest.read_text(encoding="utf-8")) if manifest.is_file() else None
@@ -363,15 +356,11 @@ def main():
         sections = (("contract", "设计 Contract", contract_view(contract)),
                     ("tree", "搜索树", tree_view(records, node)),
                     ("topology", "RTL 拓扑", topology_view(store, node)))
-        exploration = exploration_view(store, records, read_contract(contract)[0] if contract else {})
+        exploration = assessment_view(store, records)
         if exploration:
-            sections += (("experiments", "场景与策略", exploration),)
+            sections += (("experiments", "PPA 预估 · 非实测", exploration),)
         if args.project and contract:
             sections += (("evidence", "节点证据", project_view(store,records,args.project,contract)),)
-        if args.benchmark:
-            sections += (("benchmark", "仲裁器 Benchmark", benchmark_view(args.benchmark)),)
-        if args.candidate:
-            sections += (("comparison", "本次候选比较", candidate_view(args.candidate)),)
     except (OSError, ValueError) as error:
         parser.error(str(error))
     navigation = "".join(f'<a href="#{key}">{title}</a>' for key, title, _ in sections)

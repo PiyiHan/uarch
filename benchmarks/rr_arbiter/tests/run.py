@@ -9,7 +9,7 @@ import uarch_eda as eda
 from .model import RoundRobinArbiter
 
 
-RTL = Path(__file__).resolve().parent / "rtl"
+RTL = Path(__file__).resolve().parents[1] / "rtl"
 CONFIGURATIONS = ((1, 1), (3, 8), (8, 32))
 
 
@@ -72,7 +72,7 @@ def regression(output, seed, rtl_dir):
         work = output / f"n{ports}-dw{width}"
         work.mkdir(exist_ok=True)
         cycles = trace(ports, width, work / "trace.hex", seed)
-        launch = eda.compile_sim('tb', [RTL/'tb.sv',rtl_dir/'rr_arbiter.sv'], work,
+        launch = eda.compile_sim('tb', [Path(__file__).with_name('tb.sv'),rtl_dir/'rr_arbiter.sv'], work,
                                  params={'N':ports, 'DATA_W':width})
         variants = [("scan", 0), ("split_priority", 1)]
         if ports == 3:

@@ -1,14 +1,23 @@
 {
   "contract": "contracts/rr_arbiter.tests.json",
-  "source": "benchmarks/rr_arbiter/rtl",
+  "source": "rtl",
   "level": "L2",
   "editable": [
     "rr_arbiter.sv"
   ],
+  "budget": {
+    "max_checks": 10,
+    "timeout_seconds": 900
+  },
+  "verification_files": [
+    "tests/run.py",
+    "tests/model.py",
+    "tests/tb.sv"
+  ],
   "check": [
     "python3",
     "-m",
-    "benchmarks.rr_arbiter.run",
+    "tests.run",
     "--rtl-dir",
     "{work}",
     "--output",
@@ -20,7 +29,7 @@
     "L2": [
       "python3",
       "-m",
-      "benchmarks.rr_arbiter.run",
+      "tests.run",
       "--rtl-dir",
       "{work}",
       "--output",
@@ -32,7 +41,7 @@
     "L3": [
       "python3",
       "-m",
-      "benchmarks.rr_arbiter.run",
+      "tests.run",
       "--rtl-dir",
       "{work}",
       "--output",
@@ -41,5 +50,27 @@
       "42",
       "--simulation-only"
     ]
+  },
+  "fast_rtl": {
+    "L2": {
+      "top": "rr_arbiter",
+      "sources": [
+        "rr_arbiter.sv"
+      ],
+      "params": {
+        "N": 8,
+        "DATA_W": 32
+      }
+    },
+    "L3": {
+      "top": "rr_arbiter",
+      "sources": [
+        "rr_arbiter.sv"
+      ],
+      "params": {
+        "N": 8,
+        "DATA_W": 32
+      }
+    }
   }
 }

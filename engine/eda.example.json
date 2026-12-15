@@ -5,6 +5,7 @@
   "tools": {"vcs": "vcs", "uvs": "/opt/site/bin/uarch-uvs-build", "dc": "dc_shell"},
   "flags": {"vcs": []},
   "flows": {
+    "spyglass": ["/opt/site/scripts/run-spyglass", "{work}", "{out}"],
     "uvs": ["/opt/site/scripts/run-uvs", "{work}", "{out}"],
     "vcs": ["/opt/site/scripts/run-vcs", "{work}", "{out}"]
   },

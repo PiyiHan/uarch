@@ -1,0 +1,77 @@
+{
+  "contract": "contracts/arbiter.performance.json",
+  "source": "policy",
+  "level": "L1",
+  "editable": {
+    "L1": [
+      "policy.py"
+    ],
+    "L2": [
+      "router.sv"
+    ]
+  },
+  "budget": {
+    "max_checks": 10,
+    "timeout_seconds": 900
+  },
+  "verification_files": [
+    "tests/explore.py",
+    "tests/performance.py",
+    "tests/model.py",
+    "tests/interactive.sv"
+  ],
+  "check": [
+    "python3",
+    "-m",
+    "tests.explore",
+    "--work",
+    "{work}",
+    "--out",
+    "{out}",
+    "--env",
+    "{env}",
+    "--accept",
+    "--contract",
+    "{contract}"
+  ],
+  "worker_checks": {
+    "L1": [
+      "python3",
+      "-m",
+      "tests.explore",
+      "--work",
+      "{work}",
+      "--out",
+      "{out}",
+      "--env",
+      "{env}",
+      "--contract",
+      "{contract}"
+    ],
+    "L2": [
+      "python3",
+      "-m",
+      "tests.explore",
+      "--work",
+      "{work}",
+      "--out",
+      "{out}",
+      "--env",
+      "{env}",
+      "--contract",
+      "{contract}"
+    ]
+  },
+  "fast_rtl": {
+    "L2": {
+      "top": "router",
+      "sources": [
+        "router.sv"
+      ],
+      "params": {
+        "N": 4,
+        "D": 4
+      }
+    }
+  }
+}

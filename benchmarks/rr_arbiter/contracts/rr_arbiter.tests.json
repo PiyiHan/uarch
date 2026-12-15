@@ -86,7 +86,7 @@
     {
       "id": "existing_sv",
       "kind": "sv",
-      "path": "benchmarks/rr_arbiter/rtl/tb.sv",
+      "path": "tests/tb.sv",
       "points": [
         "stall",
         "reset",
@@ -96,7 +96,7 @@
     {
       "id": "directed",
       "kind": "jsonl",
-      "path": "benchmarks/rr_arbiter/cases/directed.jsonl",
+      "path": "tests/cases/directed.jsonl",
       "points": [
         "stall",
         "reset",
@@ -106,7 +106,7 @@
     {
       "id": "random",
       "kind": "generator",
-      "path": "benchmarks/rr_arbiter/run.py",
+      "path": "tests/run.py",
       "points": [
         "competition"
       ]

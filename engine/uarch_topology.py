@@ -1,17 +1,12 @@
 """Extract elaborated RTL connections and attach designer notes by object path."""
 
-import hashlib
 import json
 from pathlib import Path
 import re
 import uarch_eda
 from tempfile import TemporaryDirectory
 
-from uarch_tree import load_node, node_path, write_json
-
-
-def fingerprint(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+from uarch_tree import digest, digest_map as fingerprint, load_node, node_path, write_json
 
 
 def escaped(name):
@@ -38,7 +33,7 @@ def topology_objects(modules, module, scope):
 
 
 def source_state(workspace, sources):
-    return {name: hashlib.sha256((workspace / name).read_bytes()).hexdigest()
+    return {name: digest(workspace / name)
             if (workspace / name).is_file() else None for name in sources}
 
 

@@ -1,6 +1,6 @@
 {
   "design": "arbiter_performance",
-  "revision": 2,
+  "revision": 4,
   "status": "draft",
   "spec_ref": "specs/arbiter_performance.md",
   "constraints": [
@@ -34,6 +34,10 @@
     {
       "id": "destination_gap",
       "scenario_id": "write",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "requests",
       "direction": "minimize",
       "definition": "各目的端总分配数极差"
@@ -41,6 +45,10 @@
     {
       "id": "worst_source_gap",
       "scenario_id": "write",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "requests",
       "direction": "minimize",
       "definition": "所有源中，单源分配到各目的端的最大极差"
@@ -48,6 +56,10 @@
     {
       "id": "max_depth",
       "scenario_id": "read",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "requests",
       "direction": "minimize",
       "definition": "采样于入队后出队前的最大单源 FIFO 占用"
@@ -55,6 +67,10 @@
     {
       "id": "max_fifo_wait",
       "scenario_id": "read",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "cycles",
       "direction": "minimize",
       "definition": "入队至握手的最大拍数"
@@ -62,6 +78,10 @@
     {
       "id": "total_fifo_wait",
       "scenario_id": "read",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "cycles",
       "direction": "minimize",
       "definition": "入队至握手的累计拍数"
@@ -69,6 +89,10 @@
     {
       "id": "max_latency",
       "scenario_id": "read",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "cycles",
       "direction": "minimize",
       "definition": "原始到达至握手的最大拍数"
@@ -76,6 +100,10 @@
     {
       "id": "total_latency",
       "scenario_id": "read",
+      "levels": [
+        "L1",
+        "L2"
+      ],
       "unit": "cycles",
       "direction": "minimize",
       "definition": "原始到达至握手的累计拍数"
@@ -98,7 +126,7 @@
       "scenario_id": "write",
       "kind": "transaction",
       "level": "L1",
-      "path": "benchmarks/rr_arbiter/cases/performance.json"
+      "path": "tests/cases/performance.json"
     },
     {
       "id": "read_L1",
@@ -106,7 +134,7 @@
       "scenario_id": "read",
       "kind": "transaction",
       "level": "L1",
-      "path": "benchmarks/rr_arbiter/cases/performance.json"
+      "path": "tests/cases/performance.json"
     },
     {
       "id": "read_L2",
@@ -114,7 +142,7 @@
       "scenario_id": "read",
       "kind": "bit",
       "level": "L2",
-      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "path": "tests/cases/performance.json",
       "derived_from": "read_L1"
     },
     {
@@ -123,7 +151,7 @@
       "scenario_id": "write",
       "kind": "bit",
       "level": "L2",
-      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "path": "tests/cases/performance.json",
       "derived_from": "write_L1"
     }
   ],
@@ -131,7 +159,7 @@
     {
       "id": "write_traffic",
       "scenario_id": "write",
-      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "path": "tests/cases/performance.json",
       "kind": "workload",
       "points": [
         "destination_gap",
@@ -141,7 +169,7 @@
     {
       "id": "read_traffic",
       "scenario_id": "read",
-      "path": "benchmarks/rr_arbiter/cases/performance.json",
+      "path": "tests/cases/performance.json",
       "kind": "workload",
       "points": [
         "max_depth",
@@ -182,5 +210,17 @@
       "requirement": "原始到达至握手的累计拍数"
     }
   ],
-  "parent_revision": 1
+  "parent_revision": 3,
+  "implementation": {
+    "L2": {
+      "comparison": "cycle",
+      "must_preserve": [
+        "Lossless FIFO order per source, one grant per decision, stable while stalled, synchronous reset",
+        "Cycle mode: match the observable handshake, payload, source and destination, not the implementation."
+      ],
+      "free": [
+        "State encoding, counter elimination, priority tree and logic sharing. Software loops and containers are not hardware requirements."
+      ]
+    }
+  }
 }

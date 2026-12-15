@@ -34,7 +34,7 @@ class HierarchyTest(unittest.TestCase):
             (src / "top.sv").write_text(SAMPLE)
             cmd = [
                 sys.executable,
-                str(Path(__file__).resolve().parents[1] / "uarch.py"),
+                str(Path(__file__).resolve().parents[1] / "engine/uarch.py"),
                 "--store",
                 root / "tree",
             ]

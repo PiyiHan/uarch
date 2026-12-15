@@ -1,3 +1,5 @@
 .uarch/
 __pycache__/
 *.py[cod]
+
+/workspaces/
